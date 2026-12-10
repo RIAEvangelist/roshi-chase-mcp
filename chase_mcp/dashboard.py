@@ -1120,14 +1120,8 @@ def serve_dashboard(
     v = vault or ChaseVault()
     hosting = get_hosting_status(v.config_dir, port=port)
     bind_host = hosting["bind_host"]
-    if register_server_manager:
-        threading.Thread(
-            target=register_with_server_manager,
-            kwargs={"port": port, "expected_exposure": hosting["mode"]},
-            daemon=True,
-        ).start()
     from .hosting import LOCAL_HOSTNAME as _LAN_CANON_HOST, load_hosting_config
-    from .lan_share import wrap_handler_with_lan_share
+    from .lan_share import bind_http_server_with_fallback, wrap_handler_with_lan_share
 
     def _lan_state(_h: Any) -> dict[str, Any]:
         hc = load_hosting_config(v.config_dir)
@@ -1144,7 +1138,15 @@ def serve_dashboard(
         local_hostname=_LAN_CANON_HOST,
         get_state_fn=_lan_state,
     )
-    httpd = ThreadingHTTPServer((bind_host, int(port)), wrapped_handler)
+    httpd, actual_port, _fell_back = bind_http_server_with_fallback(
+        ThreadingHTTPServer, bind_host, int(port), wrapped_handler
+    )
+    if register_server_manager:
+        threading.Thread(
+            target=register_with_server_manager,
+            kwargs={"port": actual_port, "expected_exposure": hosting["mode"]},
+            daemon=True,
+        ).start()
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
