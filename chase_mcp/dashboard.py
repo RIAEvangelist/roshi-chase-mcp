@@ -1126,7 +1126,25 @@ def serve_dashboard(
             kwargs={"port": port, "expected_exposure": hosting["mode"]},
             daemon=True,
         ).start()
-    httpd = ThreadingHTTPServer((bind_host, int(port)), _make_handler(v, port))
+    from .hosting import LOCAL_HOSTNAME as _LAN_CANON_HOST, load_hosting_config
+    from .lan_share import wrap_handler_with_lan_share
+
+    def _lan_state(_h: Any) -> dict[str, Any]:
+        hc = load_hosting_config(v.config_dir)
+        return {
+            "intranet_enabled": str(hc.get("mode") or "local_only") == "intranet" or bind_host in ("0.0.0.0", "::"),
+            "require_auth": bool(hc.get("require_auth", True)),
+            "bearer_token": str(hc.get("bearer_token") or "").strip(),
+            "port": int(port),
+        }
+
+    wrapped_handler = wrap_handler_with_lan_share(
+        _make_handler(v, port),
+        service_name="Roshi's Chase Bank Studio",
+        local_hostname=_LAN_CANON_HOST,
+        get_state_fn=_lan_state,
+    )
+    httpd = ThreadingHTTPServer((bind_host, int(port)), wrapped_handler)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
