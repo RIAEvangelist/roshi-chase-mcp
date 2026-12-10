@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "roshi-chase-mcp": {
+      "command": "python",
+      "args": ["${plugin_dir}/bootstrap_mcp.py"]
+    }
+  }
+}

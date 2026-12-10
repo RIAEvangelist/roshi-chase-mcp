@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Setup &amp; CLI — Roshi's Chase Bank MCP</title>
+<link rel="icon" href="../assets/logo.png" />
+<style>
+  :root { --bg:#08101c; --panel:#0d1728; --gold:#d4a853; --text:#e8eef7; --muted:#93a4bd; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.6 system-ui,-apple-system,Segoe UI,sans-serif; }
+  nav { display:flex; align-items:center; justify-content:space-between; padding:14px 24px; background:#091323; border-bottom:1px solid rgba(212,168,83,0.22); }
+  nav a { color:var(--text); text-decoration:none; margin-left:18px; font-weight:600; font-size:14px; }
+  nav a:hover, nav a.active { color:var(--gold); }
+  .wrap { max-width:960px; margin:0 auto; padding:28px 20px 60px; }
+  pre { background:#050b14; padding:14px; border-radius:10px; overflow:auto; border:1px solid rgba(148,163,184,0.2); }
+  h1, h2 { color:var(--gold); }
+</style>
+</head>
+<body>
+<nav>
+  <strong style="color:var(--gold);">Roshi's Chase Bank MCP</strong>
+  <div>
+    <a href="index.html">Home</a>
+    <a href="capabilities.html">Capabilities</a>
+    <a class="active" href="setup.html">Setup &amp; CLI</a>
+    <a href="security.html">Read-Only Security</a>
+    <a href="https://github.com/RIAEvangelist/roshi-chase-mcp">GitHub</a>
+  </div>
+</nav>
+<div class="wrap">
+  <h1>Setup &amp; Multi-AI CLI</h1>
+  <p>Runs locally on Windows, macOS, and Linux for <strong>Hermes</strong>, <strong>OpenClaw</strong>, <strong>Antigravity</strong>, <strong>Claude Code</strong>, <strong>Codex</strong>, <strong>VS Code</strong>, and custom scripts.</p>
+  <h2>MCP Configuration</h2>
+  <pre><code>{
+  "mcpServers": {
+    "roshi-chase-mcp": {
+      "command": "python",
+      "args": ["/path/to/roshi-chase-mcp/bootstrap_mcp.py"]
+    }
+  }
+}</code></pre>
+  <h2>CLI Commands</h2>
+  <pre><code>roshi-chase-cli doctor
+roshi-chase-cli connect
+roshi-chase-cli sync --start-date 2025-01-01 --end-date 2025-12-31
+roshi-chase-cli import ~/Downloads/ChaseExports
+roshi-chase-cli zelle --counterparty "Jane Doe"
+roshi-chase-cli export --label 2025_archive --start-date 2025-01-01 --end-date 2025-12-31
+roshi-chase-cli hosting open-dashboard</code></pre>
+</div>
+</body>
+</html>

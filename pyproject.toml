@@ -1,0 +1,70 @@
+[build-system]
+requires = ["setuptools>=77.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "roshi-chase-mcp"
+version = "0.1.0"
+description = "Roshi's Chase Bank MCP — 100% local, strictly read-only Chase Bank archive, Zelle activity & receipts, official PDF statements, cleared check images, CSV/QFX offline importer, SQLite FTS5 search, SHA-256 export bundles, CLI, and localhost studio dashboard."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+authors = [
+    { name = "RIAEvangelist (Roshi)" },
+]
+keywords = [
+    "chase",
+    "chase-bank",
+    "zelle",
+    "bank-statements",
+    "check-images",
+    "personal-finance",
+    "financial-vault",
+    "chain-of-custody",
+    "fts5",
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "hermes",
+    "antigravity",
+    "claude",
+    "codex",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Intended Audience :: End Users/Desktop",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Office/Business :: Financial",
+]
+dependencies = [
+    "mcp>=1.6.0",
+    "httpx>=0.27.0",
+    "playwright>=1.48.0",
+]
+
+[project.optional-dependencies]
+pdf = ["pymupdf>=1.25.0"]
+dev = ["pytest>=8.0.0"]
+
+[project.urls]
+Homepage = "https://riaevangelist.github.io/roshi-chase-mcp/"
+Documentation = "https://riaevangelist.github.io/roshi-chase-mcp/"
+Repository = "https://github.com/RIAEvangelist/roshi-chase-mcp"
+Issues = "https://github.com/RIAEvangelist/roshi-chase-mcp/issues"
+
+[project.scripts]
+roshi-chase-mcp = "chase_mcp.server:main"
+roshi-chase-cli = "chase_mcp.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["chase_mcp*"]

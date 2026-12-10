@@ -1,0 +1,19 @@
+{
+  "name": "roshi-chase-mcp",
+  "displayName": "Roshi's Chase Bank MCP",
+  "version": "0.1.0",
+  "description": "100% local, strictly read-only Chase Bank archive, Zelle activity & receipts, official monthly PDF statements, cleared check images, offline CSV/QFX/PDF importer, SQLite FTS5 search, SHA-256 export bundles, CLI, and localhost studio dashboard.",
+  "author": {
+    "name": "RIAEvangelist (Roshi)",
+    "url": "https://github.com/RIAEvangelist"
+  },
+  "homepage": "https://riaevangelist.github.io/roshi-chase-mcp/",
+  "repository": "https://github.com/RIAEvangelist/roshi-chase-mcp",
+  "logo": "assets/logo.png",
+  "suggestedPrompts": [
+    "Connect to my signed-in Chase Online Chrome session and archive all-time accounts, transactions, Zelle activity, and PDF statements locally",
+    "Search my local Chase vault for all Zelle payments to a specific recipient in 2025 and export a SHA-256 verified bundle",
+    "Import my downloaded Chase CSV, QFX, and monthly PDF statements folder into the searchable FTS5 vault",
+    "Summarize my Chase monthly cashflow and Zelle totals for the past 12 months"
+  ]
+}
