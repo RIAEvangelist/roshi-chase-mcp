@@ -581,6 +581,12 @@ _INDICATOR_CLEAR_JS = """
 
 
 def apply_agent_tab_indicator(page: Any, status_text: str, *, mode: str = "active") -> None:
+    if callable(getattr(type(page), "set_indicator", None)):
+        try:
+            page.set_indicator(status_text, mode=mode, service_name="Roshi Chase")
+            return
+        except Exception:
+            pass
     try:
         page.evaluate(
             _INDICATOR_APPLY_JS,
@@ -600,6 +606,12 @@ def apply_agent_tab_indicator(page: Any, status_text: str, *, mode: str = "activ
 
 
 def clear_agent_tab_indicator(page: Any) -> None:
+    if callable(getattr(type(page), "clear_indicator", None)):
+        try:
+            page.clear_indicator()
+            return
+        except Exception:
+            pass
     try:
         page.evaluate(_INDICATOR_CLEAR_JS)
     except Exception:

@@ -1,11 +1,11 @@
 """FastMCP server for Roshi's Chase Bank MCP (stdio + Streamable HTTP).
 
-100% Local, Strictly Read-Only Archive & Search Server:
-  - Live Chrome CDP read-only pull from `secure.chase.com` (all-time or specific date ranges)
+100% Local, Strictly Read-Only Multi-Account Archive & Search Server:
+  - Multiple Chase Login Profiles (Personal, Business, Joint, etc. across Chrome profiles)
+  - Live Chrome / TWiN's Bridge read-only pull from `secure.chase.com` (all-time or specific date ranges)
   - Offline Chase CSV, QFX/OFX, official PDF statements, check images, and Zelle receipt importer
   - Local SQLite + FTS5 full-text search across transactions, Zelle activity, and PDF statement text
   - SHA-256 verified export bundles (Markdown, CSV, JSON, archived PDFs/checks/receipts, MANIFEST_SHA256.json)
-  - CLI-lockable privacy & account masking policy
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from typing import Any
 from mcp.server.fastmcp import FastMCP
 
 from . import CANONICAL_URL, DEFAULT_DASHBOARD_PORT, SERVICE_ID, SERVICE_NAME, __version__
-from .chase_cdp import VALID_SYNC_SCOPES, connect_chase_browser, sync_chase_live
+from .chase_cdp import VALID_SYNC_SCOPES, connect_chase_browser, get_sync_job_manager, sync_chase_live
 from .connectors import list_connectors
 from .dashboard import ensure_dashboard_running
 from .desktop_app import open_dashboard_window
@@ -26,6 +26,7 @@ from .importers import import_path
 from .live_browser import discover_system_browsers
 from .policy import PolicyLockedError, load_policy, save_policy
 from .process_identity import apply_current_process_identity
+from .profiles import ChaseProfileStore
 from .roshi_ecosystem import get_ecosystem_status, register_with_server_manager
 from .vault import ChaseVault
 
@@ -42,9 +43,10 @@ def _vault() -> ChaseVault:
 
 @mcp.tool()
 def chase_doctor() -> str:
-    """Diagnose Roshi's Chase Bank MCP health, storage paths, Chrome live-CDP readiness, vault counts, policy lock, and ecosystem status."""
+    """Diagnose Roshi's Chase Bank MCP health, multi-account profiles, storage paths, Chrome readiness, vault counts, and ecosystem status."""
     v = _vault()
     policy = load_policy(v.config_dir)
+    pstore = ChaseProfileStore(v.config_dir)
     return _j(
         {
             "service_id": SERVICE_ID,
@@ -53,6 +55,7 @@ def chase_doctor() -> str:
             "canonical_url": f"{CANONICAL_URL}/",
             "read_only_enforced": True,
             "vault": v.get_stats(),
+            "profiles": pstore.list_profiles(),
             "policy": policy.to_dict(),
             "browsers": discover_system_browsers(v.config_dir),
             "hosting": get_hosting_status(v.config_dir, port=DEFAULT_DASHBOARD_PORT),
@@ -63,17 +66,68 @@ def chase_doctor() -> str:
 
 
 @mcp.tool()
+def list_chase_profiles() -> str:
+    """List all registered Chase login profiles (Personal, Business, Joint, etc.) and safely discovered Chrome profiles."""
+    v = _vault()
+    store = ChaseProfileStore(v.config_dir)
+    return _j(
+        {
+            "profiles": store.list_profiles(),
+            "chrome_profiles": store.discover_chrome_profiles("chrome"),
+        }
+    )
+
+
+@mcp.tool()
+def add_chase_profile(
+    label: str,
+    profile_id: str = "",
+    account_scope: str = "personal",
+    browser: str = "chrome",
+    profile_directory: str = "",
+    account_hint: str = "",
+    notes: str = "",
+    set_default: bool = False,
+) -> str:
+    """Add or update a named Chase login profile (e.g., Personal Chase, Business Chase) mapped to a Chrome `--profile-directory`. Never stores passwords."""
+    store = ChaseProfileStore(_vault().config_dir)
+    saved = store.upsert_profile(
+        profile_id=profile_id,
+        label=label,
+        account_scope=account_scope,
+        browser=browser,
+        profile_directory=profile_directory,
+        account_hint=account_hint,
+        notes=notes,
+        set_default=set_default,
+    )
+    return _j({"status": "saved", "profile": saved})
+
+
+@mcp.tool()
+def remove_chase_profile(profile_id: str) -> str:
+    """Remove a Chase login profile registration (preserves all vaulted transactions and documents non-destructively)."""
+    store = ChaseProfileStore(_vault().config_dir)
+    return _j({"status": "removed", **store.remove_profile(profile_id)})
+
+
+@mcp.tool()
+def set_default_chase_profile(profile_id: str) -> str:
+    """Set the default Chase login profile used when `profile` is omitted."""
+    store = ChaseProfileStore(_vault().config_dir)
+    return _j({"status": "updated", "default_profile": store.set_default(profile_id)})
+
+
+@mcp.tool()
 def connect_chase_browser_session(
+    profile: str = "",
     browser: str = "",
     profile_directory: str = "",
     account_hint: str = "",
 ) -> str:
-    """Attach read-only to your real signed-in Chrome profile on Chase Online (`secure.chase.com`).
-
-    Never automates passwords or bypasses 2FA/CAPTCHA. If Chase requires sign-in, returns
-    `status: "needs_login"` so you can sign in natively inside Chrome.
-    """
+    """Attach read-only to your real signed-in Chrome profile on Chase Online (`secure.chase.com`)."""
     res = connect_chase_browser(
+        profile_id=profile,
         browser_id=browser,
         profile_directory=profile_directory or None,
         account_hint=account_hint or None,
@@ -84,6 +138,7 @@ def connect_chase_browser_session(
 
 @mcp.tool()
 def sync_chase(
+    profile: str = "",
     start_date: str = "",
     end_date: str = "",
     scopes: list[str] | None = None,
@@ -96,12 +151,12 @@ def sync_chase(
 ) -> str:
     """Pull Chase accounts, transactions, Zelle activity, PDF statements, check images & tax docs into the local SHA-256 vault (100% read-only).
 
-    - Leave `start_date` and `end_date` empty for **all-time** archival.
-    - Pass ISO dates (`YYYY-MM-DD`) to target a specific date range.
-    - `scopes` may include any subset of: `accounts`, `transactions`, `zelle`, `statements`, `checks`, `tax_docs`.
+    - Pass `profile="all"` to sync every registered Chase login profile, or pass a specific `profile` ID (blank = default profile).
+    - Leave `start_date` and `end_date` empty for **all-time** archival, or pass ISO `YYYY-MM-DD` dates for a custom range.
     """
     res = sync_chase_live(
         _vault(),
+        profile_id=profile,
         scopes=scopes or list(VALID_SYNC_SCOPES),
         start_date=start_date,
         end_date=end_date,
@@ -116,8 +171,15 @@ def sync_chase(
 
 
 @mcp.tool()
+def get_sync_progress() -> str:
+    """Inspect live background Chase sync job status, stage, counters, and timestamped activity log."""
+    return _j(get_sync_job_manager().snapshot())
+
+
+@mcp.tool()
 def import_chase_files(
     path: str,
+    profile: str = "default",
     account_key: str = "",
     account_name: str = "",
     doc_type_override: str = "",
@@ -127,6 +189,7 @@ def import_chase_files(
     res = import_path(
         _vault(),
         path,
+        profile_label=profile or "default",
         account_key=account_key,
         account_name=account_name,
         doc_type_override=doc_type_override,
@@ -136,15 +199,16 @@ def import_chase_files(
 
 
 @mcp.tool()
-def list_accounts() -> str:
-    """List vaulted Chase accounts (checking, savings, credit cards, loans, investments) with masked account numbers and balances."""
+def list_accounts(profile: str = "") -> str:
+    """List vaulted Chase sub-accounts (checking, savings, credit cards, loans, investments) with masked account numbers and balances."""
     v = _vault()
-    return _j({"accounts": v.list_accounts(), "read_only": True})
+    return _j({"accounts": v.list_accounts(profile_label=profile), "read_only": True})
 
 
 @mcp.tool()
 def search_transactions(
     query: str = "",
+    profile: str = "",
     account_key: str = "",
     start_date: str = "",
     end_date: str = "",
@@ -164,6 +228,7 @@ def search_transactions(
     return _j(
         _vault().search_transactions(
             query=query,
+            profile_label=profile,
             account_key=account_key,
             start_date=start_date,
             end_date=end_date,
@@ -184,6 +249,7 @@ def search_transactions(
 
 @mcp.tool()
 def list_zelle_activity(
+    profile: str = "",
     start_date: str = "",
     end_date: str = "",
     counterparty: str = "",
@@ -200,6 +266,7 @@ def list_zelle_activity(
     """Search and total Chase Zelle activity (sent, received, requested) by date range, counterparty, memo, or confirmation number."""
     return _j(
         _vault().list_zelle_activity(
+            profile_label=profile,
             start_date=start_date,
             end_date=end_date,
             counterparty=counterparty,
@@ -218,6 +285,7 @@ def list_zelle_activity(
 
 @mcp.tool()
 def list_documents(
+    profile: str = "",
     doc_type: str = "",
     account_key: str = "",
     start_date: str = "",
@@ -230,6 +298,7 @@ def list_documents(
     """List archived Chase PDF statements, cleared check images (front/back), Zelle receipts, tax forms, and CSV/OFX snapshots with SHA-256 hashes."""
     return _j(
         _vault().list_documents(
+            profile_label=profile,
             doc_type=doc_type,
             account_key=account_key,
             start_date=start_date,
@@ -253,6 +322,7 @@ def get_document_details(doc_uid: str, include_text: bool = True, max_text_chars
 
 @mcp.tool()
 def summarize_cashflow(
+    profile: str = "",
     start_date: str = "",
     end_date: str = "",
     account_key: str = "",
@@ -261,6 +331,7 @@ def summarize_cashflow(
     """Summarize Chase inflows, outflows, net cashflow, and Zelle totals grouped by `month`, `category`, `counterparty`, or `tx_type`."""
     return _j(
         _vault().summarize_cashflow(
+            profile_label=profile,
             start_date=start_date,
             end_date=end_date,
             account_key=account_key,
@@ -272,6 +343,7 @@ def summarize_cashflow(
 @mcp.tool()
 def export_chase_archive(
     scope_label: str = "chase_archive",
+    profile: str = "",
     start_date: str = "",
     end_date: str = "",
     account_key: str = "",
@@ -285,6 +357,7 @@ def export_chase_archive(
     return _j(
         _vault().export_archive_bundle(
             scope_label=scope_label,
+            profile_label=profile,
             start_date=start_date,
             end_date=end_date,
             account_key=account_key,

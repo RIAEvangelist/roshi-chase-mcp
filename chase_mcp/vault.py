@@ -954,12 +954,18 @@ class ChaseVault:
             "last_sync_run": dict(last_run) if last_run else None,
         }
 
-    def list_accounts(self) -> list[dict[str, Any]]:
+    def list_accounts(self, *, profile_label: str = "") -> list[dict[str, Any]]:
         policy = self._policy()
         with self._connect() as conn:
-            rows = conn.execute(
-                "SELECT * FROM accounts ORDER BY account_type, account_name"
-            ).fetchall()
+            if (profile_label or "").strip():
+                rows = conn.execute(
+                    "SELECT * FROM accounts WHERE LOWER(profile_label) = ? ORDER BY account_type, account_name",
+                    (profile_label.strip().lower(),),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM accounts ORDER BY profile_label, account_type, account_name"
+                ).fetchall()
         out: list[dict[str, Any]] = []
         for r in rows:
             d = dict(r)
@@ -974,11 +980,15 @@ class ChaseVault:
     def _allowed_account_masks(self, conn: sqlite3.Connection) -> dict[str, str]:
         return {r["account_key"]: r["mask"] for r in conn.execute("SELECT account_key, mask FROM accounts").fetchall()}
 
+    def _account_profile_map(self, conn: sqlite3.Connection) -> dict[str, str]:
+        return {r["account_key"]: r["profile_label"] for r in conn.execute("SELECT account_key, profile_label FROM accounts").fetchall()}
+
     def search_transactions(
         self,
         *,
         query: str = "",
         account_key: str = "",
+        profile_label: str = "",
         start_date: str = "",
         end_date: str = "",
         min_amount: float | None = None,
@@ -998,6 +1008,7 @@ class ChaseVault:
         e_date = normalize_iso_date(end_date)
         lim = max(1, min(int(limit or 100), 1000))
         off = max(0, int(offset or 0))
+        prof_filter = (profile_label or "").strip().lower()
 
         clauses: list[str] = ["1=1"]
         params: list[Any] = []
@@ -1005,6 +1016,9 @@ class ChaseVault:
         if account_key:
             clauses.append("t.account_key = ?")
             params.append(account_key.strip())
+        if prof_filter:
+            clauses.append("t.account_key IN (SELECT account_key FROM accounts WHERE LOWER(profile_label) = ?)")
+            params.append(prof_filter)
         if s_date:
             clauses.append("t.posting_date >= ?")
             params.append(s_date)
@@ -1142,6 +1156,7 @@ class ChaseVault:
         confirmation_number: str = "",
         query: str = "",
         account_key: str = "",
+        profile_label: str = "",
         limit: int = 200,
         offset: int = 0,
     ) -> dict[str, Any]:
@@ -1154,6 +1169,9 @@ class ChaseVault:
         if account_key:
             clauses.append("account_key = ?")
             params.append(account_key.strip())
+        if (profile_label or "").strip():
+            clauses.append("account_key IN (SELECT account_key FROM accounts WHERE LOWER(profile_label) = ?)")
+            params.append(profile_label.strip().lower())
         if s_date:
             clauses.append("activity_date >= ?")
             params.append(s_date)
@@ -1232,6 +1250,7 @@ class ChaseVault:
         *,
         doc_type: str = "",
         account_key: str = "",
+        profile_label: str = "",
         start_date: str = "",
         end_date: str = "",
         check_number: str = "",
@@ -1250,6 +1269,9 @@ class ChaseVault:
         if account_key:
             clauses.append("account_key = ?")
             params.append(account_key.strip())
+        if (profile_label or "").strip():
+            clauses.append("account_key IN (SELECT account_key FROM accounts WHERE LOWER(profile_label) = ?)")
+            params.append(profile_label.strip().lower())
         if s_date:
             clauses.append("(doc_date >= ? OR period_end >= ?)")
             params.extend([s_date, s_date])
@@ -1307,10 +1329,12 @@ class ChaseVault:
         start_date: str = "",
         end_date: str = "",
         account_key: str = "",
+        profile_label: str = "",
         group_by: str = "month",
     ) -> dict[str, Any]:
         res = self.search_transactions(
             account_key=account_key,
+            profile_label=profile_label,
             start_date=start_date,
             end_date=end_date,
             limit=1000,
@@ -1341,12 +1365,19 @@ class ChaseVault:
             buckets.values(),
             key=lambda x: (x["group"] if gb == "month" else -abs(x["outflow_usd"] + x["inflow_usd"])),
         )
-        zelle = self.list_zelle_activity(start_date=start_date, end_date=end_date, account_key=account_key, limit=1000)
+        zelle = self.list_zelle_activity(
+            start_date=start_date,
+            end_date=end_date,
+            account_key=account_key,
+            profile_label=profile_label,
+            limit=1000,
+        )
         return {
             "scope": {
                 "start_date": normalize_iso_date(start_date) or "all_time",
                 "end_date": normalize_iso_date(end_date) or "present",
                 "account_key": account_key or "all_accounts",
+                "profile_label": profile_label or "all_profiles",
                 "group_by": gb,
             },
             "totals": res["totals"],
@@ -1363,6 +1394,7 @@ class ChaseVault:
         start_date: str = "",
         end_date: str = "",
         account_key: str = "",
+        profile_label: str = "",
         query: str = "",
         counterparty: str = "",
         tx_type: str = "",
@@ -1378,13 +1410,14 @@ class ChaseVault:
         base_exports = ensure_private_dir(Path(output_dir) if output_dir else get_default_exports_dir())
         bundle_dir = ensure_private_dir(base_exports / f"{clean_label}_{range_slug}_{ts_slug}")
 
-        accounts = self.list_accounts()
+        accounts = self.list_accounts(profile_label=profile_label)
         if account_key:
             accounts = [a for a in accounts if a["account_key"] == account_key]
 
         tx_res = self.search_transactions(
             query=query,
             account_key=account_key,
+            profile_label=profile_label,
             start_date=s_date,
             end_date=e_date,
             tx_type=tx_type,
@@ -1393,6 +1426,7 @@ class ChaseVault:
         )
         zelle_res = self.list_zelle_activity(
             account_key=account_key,
+            profile_label=profile_label,
             start_date=s_date,
             end_date=e_date,
             counterparty=counterparty,
@@ -1400,7 +1434,14 @@ class ChaseVault:
             limit=1000,
         )
         docs_res = (
-            self.list_documents(account_key=account_key, start_date=s_date, end_date=e_date, query=query, limit=1000)
+            self.list_documents(
+                account_key=account_key,
+                profile_label=profile_label,
+                start_date=s_date,
+                end_date=e_date,
+                query=query,
+                limit=1000,
+            )
             if include_documents
             else {"total_matches": 0, "documents": []}
         )

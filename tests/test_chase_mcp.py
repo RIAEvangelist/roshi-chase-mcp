@@ -264,3 +264,165 @@ def test_hosting_auth_and_live_dashboard_http(tmp_path: Path) -> None:
     finally:
         httpd.shutdown()
         httpd.server_close()
+
+
+def test_chase_connect_prefers_twin_bridge_read_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import chase_mcp.chase_cdp as cdp_mod
+    import chase_mcp.twin_bridge_client as tb_mod
+
+    vault = ChaseVault(vault_dir=tmp_path / "vault", config_dir=tmp_path / "state")
+    indicator_events: list[str] = []
+
+    class _FakeChasePage:
+        def __init__(self) -> None:
+            self.url = "https://secure.chase.com/web/auth/dashboard#/dashboard/overviewAccounts/overview/index"
+
+        def set_indicator(self, status: str, *, mode: str = "active", service_name: str = "") -> bool:
+            indicator_events.append(f"set:{mode}:{status}")
+            return True
+
+        def clear_indicator(self) -> bool:
+            indicator_events.append("clear")
+            return True
+
+        def evaluate(self, script: str, arg: object = None) -> object:
+            if "createTreeWalker" in script:
+                return {
+                    "url": self.url,
+                    "title": "Accounts Overview - chase.com",
+                    "text": "Bank Accounts TOTAL CHECKING (...4321) $5,120.45",
+                }
+            return [{"name": "TOTAL CHECKING", "mask": "4321", "balance": "$5,120.45", "snippet": "Checking ...4321"}]
+
+    class _FakeBridgeClient:
+        def __init__(self, **kw: object) -> None:
+            self.kw = kw
+
+        def open_context_and_page(self, *args: object, **kwargs: object):
+            return object(), _FakeChasePage(), False
+
+    monkeypatch.setattr(
+        tb_mod,
+        "ensure_twin_bridge_session",
+        lambda url, **kw: {"session_id": "tb-chase-1", "browser_id": "chrome", "profile_directory": "Default"},
+    )
+    monkeypatch.setattr(tb_mod, "TwinBridgeClient", _FakeBridgeClient)
+
+    res = cdp_mod.connect_chase_browser(vault=vault, browser_id="chrome")
+    assert res["status"] == "connected"
+    assert res["read_only"] is True
+    assert res["transport"] == "twin_bridge"
+    assert res["detected_accounts_count"] == 1
+    assert indicator_events[-1] == "clear"
+
+
+def test_multi_account_profiles_and_vault_filtering(tmp_path: Path) -> None:
+    from chase_mcp.profiles import ChaseProfileStore
+
+    store = ChaseProfileStore(tmp_path / "state")
+    assert len(store.list_profiles()) == 1
+
+    biz = store.upsert_profile(
+        label="Business Chase",
+        account_scope="business",
+        browser="chrome",
+        profile_directory="Profile 2",
+        account_hint="biz@example.com",
+    )
+    assert biz["profile_id"] == "business_chase"
+    assert len(store.list_profiles()) == 2
+
+    store.set_default("business_chase")
+    assert store.get_profile()["profile_id"] == "business_chase"
+
+    vault = ChaseVault(vault_dir=tmp_path / "vault", config_dir=tmp_path / "state")
+    import_chase_csv_bytes(vault, SYNTHETIC_CHECKING_CSV.encode("utf-8"), filename="Chase1234.csv", profile_label="default")
+    import_chase_csv_bytes(vault, SYNTHETIC_CREDIT_CSV.encode("utf-8"), filename="Chase9090_Card.csv", profile_label="business_chase")
+
+    assert len(vault.list_accounts()) == 2
+    assert len(vault.list_accounts(profile_label="default")) == 1
+    assert len(vault.list_accounts(profile_label="business_chase")) == 1
+    assert vault.search_transactions(profile_label="business_chase")["total_matches"] == 3
+    assert vault.search_transactions(profile_label="default")["total_matches"] == 5
+
+    store.remove_profile("business_chase")
+    assert len(store.list_profiles()) == 1
+
+
+def test_chase_trailing_comma_csv_and_login_detection(tmp_path: Path) -> None:
+    from chase_mcp.chase_cdp import _is_chase_login_page
+
+    # Real Chase Checking CSVs often include a trailing comma on every data row and blank preamble line
+    trailing_csv = (
+        "\n"
+        "Details,Posting Date,Description,Amount,Type,Balance,Check or Slip #\n"
+        'DEBIT,02/10/2026,"Zelle payment to CASEY LEE 11223344",-95.00,QUICKPAY_DEBIT,1905.00,,\n'
+    )
+    vault = ChaseVault(vault_dir=tmp_path / "vault", config_dir=tmp_path / "state")
+    res = import_chase_csv_bytes(vault, trailing_csv.encode("utf-8"), filename="Chase7777_Activity.CSV")
+    assert res["transactions_added"] == 1
+    assert vault.list_zelle_activity()["total_matches"] == 1
+
+    # Honest login / logged-out detection
+    assert _is_chase_login_page("https://www.chase.com/", "Welcome to Chase") is True
+    assert _is_chase_login_page("https://secure.chase.com/web/auth/#/logon/logon/chaseOnline", "Sign in") is True
+    assert _is_chase_login_page(
+        "https://secure.chase.com/web/auth/dashboard#/dashboard/overviewAccounts/overview/index",
+        "Bank accounts TOTAL CHECKING (...4321) $5,120.45",
+    ) is False
+
+
+def test_dashboard_profiles_and_drag_drop_upload_api(tmp_path: Path) -> None:
+    import base64
+
+    state_dir = tmp_path / "state"
+    vault = ChaseVault(vault_dir=tmp_path / "vault", config_dir=state_dir)
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), _make_handler(vault, 8802))
+    port = httpd.server_address[1]
+    t = threading.Thread(target=httpd.serve_forever, daemon=True)
+    t.start()
+    try:
+        time.sleep(0.1)
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        # 1. List & create profile via API
+        req_add = urllib.request.Request(
+            f"http://127.0.0.1:{port}/api/v1/profiles",
+            data=json.dumps({"action": "upsert", "label": "Joint Chase", "account_scope": "joint"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with opener.open(req_add, timeout=3) as resp:
+            created = json.loads(resp.read().decode("utf-8"))
+            assert created["profile_id"] == "joint_chase"
+
+        # 2. Drag-and-drop base64 CSV upload
+        upload_payload = {
+            "profile_label": "joint_chase",
+            "files": [
+                {
+                    "filename": "Chase8888_Activity.csv",
+                    "content_b64": base64.b64encode(SYNTHETIC_CHECKING_CSV.encode("utf-8")).decode("ascii"),
+                }
+            ],
+        }
+        req_up = urllib.request.Request(
+            f"http://127.0.0.1:{port}/api/v1/import/upload",
+            data=json.dumps(upload_payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with opener.open(req_up, timeout=5) as resp:
+            up_res = json.loads(resp.read().decode("utf-8"))
+            assert up_res["transactions_added"] == 5
+
+        with opener.open(f"http://127.0.0.1:{port}/api/v1/accounts?profile_label=joint_chase", timeout=3) as resp:
+            ac = json.loads(resp.read().decode("utf-8"))
+            assert len(ac["accounts"]) == 1
+            assert ac["accounts"][0]["mask_display"] == "••••8888"
+
+        with opener.open(f"http://127.0.0.1:{port}/api/v1/sync/status", timeout=3) as resp:
+            sj = json.loads(resp.read().decode("utf-8"))
+            assert "running" in sj and "events" in sj
+    finally:
+        httpd.shutdown()
+        httpd.server_close()

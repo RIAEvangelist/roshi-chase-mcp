@@ -2,21 +2,24 @@
 
 Canonical URL: `https://roshi.chase.local/` (loopback port `8802`, on-demand `auto_start=False`).
 Features:
-  - Resizable & independently collapsible left and right side rails (`localStorage` persisted).
-  - Theater Mode (`T`) and Immersive Fullscreen Mode (`F`) with `Esc` exit.
-  - Animated Zen Mokugyo & Mallet loader (`mokugyo.png` + `mokugyo-mallet.png`).
-  - Instant FTS5 search, All-Time & Custom Date-Range Sync / Export, Zelle Activity Ledger,
-    SHA-256 Document/Check Vault, Offline File Importer, Chrome-first Live CDP Setup,
-    and Local-Only / Intranet Hosting controls.
+  - Always-visible Live Sync Progress Banner with real-time stage feed, live counters, Cancel button,
+    and actionable guidance whenever Chase needs native sign-in/2FA or returns 0 records.
+  - Multi-Account Chase Login Profiles Manager (Personal, Business, Joint, etc.) mapped to real
+    Chrome `--profile-directory` profiles, with per-profile & all-profiles sync and grouped sidebar.
+  - Drag-and-Drop + File Picker Offline Uploader for Chase CSV, QFX/OFX, PDF statements & check images.
+  - Resizable & independently collapsible left and right side rails (`localStorage` persisted),
+    Theater Mode (`T`), Immersive Fullscreen Mode (`F`), and animated Zen Mokugyo loader.
 """
 
 from __future__ import annotations
 
+import base64
 import json
 import mimetypes
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -25,7 +28,8 @@ from pathlib import Path
 from typing import Any
 
 from . import CANONICAL_HOSTNAME, CANONICAL_URL, DEFAULT_DASHBOARD_PORT, SERVICE_ID, SERVICE_NAME, __version__
-from .chase_cdp import connect_chase_browser, sync_chase_live
+from .chase_cdp import connect_chase_browser, get_sync_job_manager
+from .config import CHASE_HOME_URL
 from .connectors import list_connectors
 from .desktop_app import (
     SERVICE_WORKER_JS,
@@ -47,9 +51,11 @@ from .live_browser import (
     bring_browser_window_to_front,
     discover_system_browsers,
     open_remote_debugging_setup,
+    open_url_in_user_browser,
     save_preferred_browser,
 )
 from .policy import load_policy
+from .profiles import ChaseProfileStore
 from .roshi_ecosystem import get_ecosystem_status, register_with_server_manager
 from .vault import ChaseVault
 
@@ -69,17 +75,18 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     --bg: #08101c;
     --panel: #0d1728;
     --panel-2: #122036;
-    --border: rgba(212, 168, 83, 0.22);
+    --border: rgba(212, 168, 83, 0.24);
     --border-soft: rgba(148, 163, 184, 0.16);
     --gold: #d4a853;
     --cyan: #38bdf8;
     --sapphire: #117aca;
     --green: #34d399;
+    --amber: #fbbf24;
     --red: #f87171;
     --text: #e8eef7;
     --muted: #93a4bd;
-    --left-w: 264px;
-    --right-w: 340px;
+    --left-w: 274px;
+    --right-w: 344px;
   }
   * { box-sizing: border-box; }
   html, body {
@@ -87,47 +94,41 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     background: var(--bg); color: var(--text);
     font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   }
-  .app-shell {
-    display: flex; flex-direction: column; height: 100vh; width: 100vw;
-  }
+  .app-shell { display: flex; flex-direction: column; height: 100vh; width: 100vw; }
   .topbar {
-    height: 54px; flex: 0 0 54px; display: flex; align-items: center; justify-content: space-between;
+    height: 56px; flex: 0 0 56px; display: flex; align-items: center; justify-content: space-between;
     padding: 0 14px; background: linear-gradient(90deg, #091323, #0d1a30);
-    border-bottom: 1px solid var(--border); gap: 12px;
+    border-bottom: 1px solid var(--border); gap: 10px;
   }
   .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
   .brand img { width: 30px; height: 30px; object-fit: contain; }
-  .brand h1 { font-size: 15px; margin: 0; font-weight: 700; letter-spacing: 0.2px; white-space: nowrap; }
+  .brand h1 { font-size: 15px; margin: 0; font-weight: 700; white-space: nowrap; }
   .pill {
     display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px;
     font-size: 11px; font-weight: 600; border: 1px solid var(--border); background: rgba(212,168,83,0.1); color: var(--gold);
+    white-space: nowrap;
   }
   .pill.ro { border-color: rgba(56,189,248,0.45); background: rgba(56,189,248,0.12); color: var(--cyan); }
   .pill.ok { border-color: rgba(52,211,153,0.45); background: rgba(52,211,153,0.12); color: var(--green); }
+  .pill.warn { border-color: rgba(251,191,36,0.5); background: rgba(251,191,36,0.14); color: var(--amber); }
+  .pill.err { border-color: rgba(248,113,113,0.5); background: rgba(248,113,113,0.14); color: var(--red); }
   .toolbar { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
   button, .btn {
     background: var(--panel-2); color: var(--text); border: 1px solid var(--border-soft);
     border-radius: 8px; padding: 6px 11px; font: 600 12px/1.2 inherit; cursor: pointer;
-    transition: border-color 0.15s, background 0.15s, transform 0.1s;
+    transition: border-color 0.15s, background 0.15s;
   }
   button:hover { border-color: var(--gold); background: #172944; }
-  button.primary { background: linear-gradient(135deg, #117aca, #0d5da0); border-color: rgba(56,189,248,0.5); color: #fff; }
+  button.primary { background: linear-gradient(135deg, #117aca, #0d5da0); border-color: rgba(56,189,248,0.55); color: #fff; }
   button.gold { background: rgba(212,168,83,0.18); border-color: var(--gold); color: var(--gold); }
+  button.danger { background: rgba(248,113,113,0.15); border-color: rgba(248,113,113,0.45); color: #fecaca; }
   button.active { border-color: var(--cyan); color: var(--cyan); background: rgba(56,189,248,0.14); }
-  .workspace {
-    flex: 1 1 auto; display: flex; min-height: 0; overflow: hidden;
-  }
-  .rail {
-    background: var(--panel); display: flex; flex-direction: column; min-height: 0; overflow: hidden;
-    transition: width 0.15s ease;
-  }
+  .workspace { flex: 1 1 auto; display: flex; min-height: 0; overflow: hidden; }
+  .rail { background: var(--panel); display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
   .rail.left { width: var(--left-w); border-right: 1px solid var(--border-soft); flex: 0 0 auto; }
   .rail.right { width: var(--right-w); border-left: 1px solid var(--border-soft); flex: 0 0 auto; }
   .rail.collapsed { width: 0 !important; border: none !important; overflow: hidden; }
-  .splitter {
-    width: 5px; cursor: col-resize; background: transparent; flex: 0 0 5px;
-    transition: background 0.15s;
-  }
+  .splitter { width: 5px; cursor: col-resize; background: transparent; flex: 0 0 5px; }
   .splitter:hover, .splitter.dragging { background: rgba(212,168,83,0.45); }
   .splitter.hidden { display: none; }
   .rail-scroll { flex: 1 1 auto; overflow-y: auto; padding: 12px; }
@@ -135,10 +136,28 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; overflow: hidden;
     background: radial-gradient(circle at top right, rgba(17,122,202,0.08), transparent 45%), var(--bg);
   }
+  .live-banner {
+    display: none; flex: 0 0 auto; padding: 10px 18px; border-bottom: 1px solid var(--border);
+    background: linear-gradient(90deg, rgba(17,122,202,0.16), rgba(13,23,40,0.96));
+  }
+  .live-banner.show { display: block; }
+  .live-banner.warn { background: linear-gradient(90deg, rgba(251,191,36,0.14), rgba(13,23,40,0.96)); border-bottom-color: rgba(251,191,36,0.45); }
+  .live-banner.err { background: linear-gradient(90deg, rgba(248,113,113,0.15), rgba(13,23,40,0.96)); border-bottom-color: rgba(248,113,113,0.45); }
+  .live-banner.ok { background: linear-gradient(90deg, rgba(52,211,153,0.14), rgba(13,23,40,0.96)); border-bottom-color: rgba(52,211,153,0.4); }
+  .live-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .live-left { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 320px; }
+  .moku-mini { position: relative; width: 34px; height: 30px; flex: 0 0 34px; }
+  .moku-mini .mb { width: 26px; position: absolute; bottom: 0; left: 4px; }
+  .moku-mini .mm { width: 20px; position: absolute; top: 0; right: 0; transform-origin: 85% 80%; animation: malletTap 0.9s ease-in-out infinite; }
+  @keyframes malletTap { 0%,100%{transform:rotate(-18deg);} 42%{transform:rotate(14deg);} 58%{transform:rotate(-8deg);} }
+  .live-log {
+    margin-top: 8px; max-height: 110px; overflow-y: auto; padding: 8px 10px; border-radius: 8px;
+    background: rgba(6,12,22,0.75); border: 1px solid var(--border-soft); font: 12px/1.45 ui-monospace, Consolas, monospace; color: var(--muted);
+  }
   .main-scroll { flex: 1 1 auto; overflow-y: auto; padding: 16px 20px; }
   .nav-group-title {
     font-size: 11px; text-transform: uppercase; letter-spacing: 0.8px; color: var(--muted);
-    margin: 12px 6px 6px; font-weight: 700;
+    margin: 12px 6px 6px; font-weight: 700; display: flex; justify-content: space-between; align-items: center;
   }
   .nav-item {
     display: flex; align-items: center; justify-content: space-between; width: 100%;
@@ -148,9 +167,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   .nav-item:hover { background: rgba(255,255,255,0.04); border-color: var(--border-soft); }
   .nav-item.active { background: rgba(17,122,202,0.22); border-color: rgba(56,189,248,0.45); color: #fff; font-weight: 600; }
   .grid-kpi { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; margin-bottom: 16px; }
-  .card {
-    background: var(--panel); border: 1px solid var(--border-soft); border-radius: 12px; padding: 14px;
-  }
+  .card { background: var(--panel); border: 1px solid var(--border-soft); border-radius: 12px; padding: 14px; }
   .card h3 { margin: 0 0 8px; font-size: 13px; color: var(--gold); text-transform: uppercase; letter-spacing: 0.5px; }
   .kpi-val { font-size: 22px; font-weight: 700; margin-top: 4px; }
   .kpi-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
@@ -177,36 +194,22 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   .badge.zelle { background: rgba(168,85,247,0.2); color: #d8b4fe; }
   .badge.check { background: rgba(212,168,83,0.2); color: var(--gold); }
   .badge.statement { background: rgba(56,189,248,0.18); color: var(--cyan); }
-  .browser-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; border: none; padding: 0; margin: 10px 0; }
-  .browser-card {
-    display: flex; flex-direction: column; gap: 4px; padding: 12px; border-radius: 10px;
-    border: 1px solid var(--border-soft); background: var(--panel-2); cursor: pointer;
+  .browser-grid, .profile-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; border: none; padding: 0; margin: 10px 0; }
+  .browser-card, .profile-card {
+    display: flex; flex-direction: column; gap: 6px; padding: 12px; border-radius: 10px;
+    border: 1px solid var(--border-soft); background: var(--panel-2);
   }
-  .browser-card.selected { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold); }
-  /* Zen Mokugyo Loader */
-  .mokugyo-overlay {
-    position: fixed; inset: 0; background: rgba(8,16,28,0.78); backdrop-filter: blur(4px);
-    display: none; align-items: center; justify-content: center; z-index: 9999;
+  .browser-card { cursor: pointer; }
+  .browser-card.selected, .profile-card.selected { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold); }
+  .dropzone {
+    border: 2px dashed rgba(212,168,83,0.45); border-radius: 12px; padding: 24px 16px; text-align: center;
+    background: rgba(17,122,202,0.06); cursor: pointer; transition: border-color 0.15s, background 0.15s;
   }
-  .mokugyo-overlay.show { display: flex; }
-  .mokugyo-card {
-    background: var(--panel); border: 1px solid var(--gold); border-radius: 16px; padding: 24px 32px;
-    text-align: center; box-shadow: 0 20px 50px rgba(0,0,0,0.6); min-width: 280px;
-  }
-  .mokugyo-stage { position: relative; width: 110px; height: 96px; margin: 0 auto 12px; }
-  .mokugyo-body { width: 84px; position: absolute; bottom: 4px; left: 13px; animation: mokuBounce 1.1s ease-in-out infinite; }
-  .mokugyo-mallet {
-    width: 64px; position: absolute; top: 0; right: 2px; transform-origin: 85% 80%;
-    animation: malletTap 1.1s ease-in-out infinite;
-  }
-  @keyframes malletTap { 0%,100%{transform:rotate(-18deg);} 42%{transform:rotate(14deg);} 58%{transform:rotate(-8deg);} }
-  @keyframes mokuBounce { 0%,40%,100%{transform:scale(1);} 45%{transform:scale(1.04,0.96);} }
+  .dropzone.dragover { border-color: var(--cyan); background: rgba(56,189,248,0.14); }
   .theater .rail.left, .theater .rail.right, .theater .splitter { display: none !important; }
   .exit-fs-btn { display: none; }
   .is-fullscreen .exit-fs-btn { display: inline-flex; }
-  .modal-backdrop {
-    position: fixed; inset: 0; background: rgba(8,16,28,0.75); display: none; align-items: center; justify-content: center; z-index: 9000;
-  }
+  .modal-backdrop { position: fixed; inset: 0; background: rgba(8,16,28,0.75); display: none; align-items: center; justify-content: center; z-index: 9000; }
   .modal-backdrop.show { display: flex; }
 </style>
 </head>
@@ -216,17 +219,19 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     <div class="brand">
       <img src="/assets/logo.png" alt="Roshi Chase" />
       <h1>Roshi's Chase Bank MCP</h1>
-      <span class="pill ro">READ-ONLY VAULT</span>
+      <span class="pill ro">READ-ONLY</span>
       <span class="pill" id="hostModePill">LOCAL ONLY</span>
     </div>
     <div class="toolbar">
+      <select id="profileSelect" title="Active Chase Login Profile"></select>
+      <button id="btnQuickSync" class="primary">Sync Selected</button>
+      <button id="btnSyncAll" class="gold">Sync All Logins</button>
       <button id="btnToggleLeft" title="Toggle Left Rail">◧</button>
       <button id="btnToggleRight" title="Toggle Inspector Rail">◨</button>
       <button id="btnTheater" title="Theater Mode (T)">Theater</button>
       <button id="btnFullscreen" title="Fullscreen Mode (F)">Fullscreen</button>
       <button id="btnExitFs" class="gold exit-fs-btn">Exit Fullscreen (Esc)</button>
       <button id="btnInstallApp" class="gold" style="display:none;">Install App</button>
-      <button id="btnQuickSync" class="primary">Sync Chase (Live Chrome)</button>
     </div>
   </header>
 
@@ -234,20 +239,21 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     <aside class="rail left" id="leftRail">
       <div class="rail-scroll">
         <div class="nav-group-title">Workspace</div>
-        <button class="nav-item active" data-tab="overview"><span>Overview & Vault</span></button>
-        <button class="nav-item" data-tab="transactions"><span>Transactions & Search</span><span class="badge" id="navTxCount">0</span></button>
+        <button class="nav-item active" data-tab="overview"><span>Overview &amp; Vault</span></button>
+        <button class="nav-item" data-tab="transactions"><span>Transactions &amp; Search</span><span class="badge" id="navTxCount">0</span></button>
         <button class="nav-item" data-tab="zelle"><span>Zelle Activity</span><span class="badge zelle" id="navZelleCount">0</span></button>
-        <button class="nav-item" data-tab="documents"><span>Statements & Checks</span><span class="badge statement" id="navDocCount">0</span></button>
-        <button class="nav-item" data-tab="io"><span>Import & Export Bundles</span></button>
-        <button class="nav-item" data-tab="setup"><span>Live Chrome & Hosting</span></button>
+        <button class="nav-item" data-tab="documents"><span>Statements &amp; Checks</span><span class="badge statement" id="navDocCount">0</span></button>
+        <button class="nav-item" data-tab="io"><span>Import &amp; Export Bundles</span></button>
+        <button class="nav-item" data-tab="setup"><span>Accounts, Chrome &amp; Hosting</span><span class="badge" id="navProfCount">1</span></button>
 
-        <div class="nav-group-title">Chase Accounts</div>
+        <div class="nav-group-title"><span>Chase Accounts</span><button style="padding:2px 6px;font-size:11px;" onclick="switchTab('setup')">+ Add</button></div>
         <div id="sidebarAccounts"><div class="kpi-sub" style="padding:6px;">No accounts synced yet.</div></div>
       </div>
     </aside>
     <div class="splitter" id="leftSplitter" title="Drag to resize · Double-click to reset"></div>
 
     <main class="main-pane">
+      <div class="live-banner" id="liveBanner"></div>
       <div class="main-scroll" id="mainContent"></div>
     </main>
 
@@ -256,21 +262,10 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       <div class="rail-scroll" id="inspectorPane">
         <div class="card">
           <h3>Inspector</h3>
-          <p class="kpi-sub">Click any transaction, Zelle payment, or archived PDF/check to inspect full details and SHA-256 chain-of-custody hashes.</p>
+          <p class="kpi-sub">Click any transaction, Zelle payment, or archived PDF/check to inspect full metadata and SHA-256 chain-of-custody hashes.</p>
         </div>
       </div>
     </aside>
-  </div>
-</div>
-
-<div class="mokugyo-overlay" id="mokugyoLoader">
-  <div class="mokugyo-card">
-    <div class="mokugyo-stage">
-      <img class="mokugyo-body" src="/assets/mokugyo.png" alt="Zen Mokugyo" />
-      <img class="mokugyo-mallet" src="/assets/mokugyo-mallet.png" alt="Mallet" />
-    </div>
-    <div style="font-weight:700;color:var(--gold);" id="loaderTitle">Working…</div>
-    <div class="kpi-sub" id="loaderSub">Updating local Chase archive</div>
   </div>
 </div>
 
@@ -294,8 +289,11 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 <script>
 const STATE = {
   tab: "overview",
+  profileFilter: "", // "" = All Chase Logins, or specific profile_id
   accountFilter: "",
   stats: null,
+  profiles: [],
+  chromeProfiles: [],
   accounts: [],
   transactions: [],
   zelle: [],
@@ -303,6 +301,9 @@ const STATE = {
   browsers: null,
   hosting: null,
   policy: null,
+  syncJob: null,
+  showSyncLog: true,
+  pollTimer: null,
   txQuery: "",
   startDate: "",
   endDate: "",
@@ -313,14 +314,6 @@ const STATE = {
 const isCanonicalOrigin = () =>
   window.location.protocol === "https:" && window.location.hostname.toLowerCase() === "roshi.chase.local";
 
-function showLoader(title, sub = "") {
-  document.getElementById("loaderTitle").textContent = title;
-  document.getElementById("loaderSub").textContent = sub;
-  document.getElementById("mokugyoLoader").classList.add("show");
-}
-function hideLoader() {
-  document.getElementById("mokugyoLoader").classList.remove("show");
-}
 async function api(path, opts = {}) {
   const res = await fetch(path, {
     headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
@@ -337,7 +330,6 @@ function fmtMoney(v) {
   return (n < 0 ? "-$" : "$") + Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-// --- Studio Panel Resize, Collapse, Theater & Fullscreen Controls ---
 function setupPanels() {
   const left = document.getElementById("leftRail");
   const right = document.getElementById("rightRail");
@@ -354,7 +346,7 @@ function setupPanels() {
 
   function bindSplitter(splitter, side) {
     splitter.addEventListener("dblclick", () => {
-      const def = side === "left" ? 264 : 340;
+      const def = side === "left" ? 274 : 344;
       document.documentElement.style.setProperty(side === "left" ? "--left-w" : "--right-w", def + "px");
       localStorage.setItem(side === "left" ? "roshi_chase_lw" : "roshi_chase_rw", String(def));
     });
@@ -411,7 +403,6 @@ function setupPanels() {
     shell.classList.toggle("is-fullscreen", active);
     if (!active) shell.classList.remove("theater");
   });
-
   document.addEventListener("keydown", (e) => {
     const tag = (e.target && e.target.tagName || "").toLowerCase();
     if (tag === "input" || tag === "textarea" || tag === "select" || e.target?.isContentEditable) return;
@@ -420,48 +411,169 @@ function setupPanels() {
   });
 }
 
+function renderLiveBanner() {
+  const box = document.getElementById("liveBanner");
+  const job = STATE.syncJob;
+  if (!job || job.status === "idle") {
+    box.className = "live-banner";
+    box.innerHTML = "";
+    return;
+  }
+  const running = !!job.running;
+  const st = job.status || "idle";
+  let cls = "live-banner show";
+  let pillCls = "pill ro";
+  if (st === "completed") { cls += " ok"; pillCls = "pill ok"; }
+  else if (st === "needs_login" || st === "no_data_captured" || st === "cancelled") { cls += " warn"; pillCls = "pill warn"; }
+  else if (st === "error" || st === "cdp_unavailable" || st === "cdp_rejected_or_403") { cls += " err"; pillCls = "pill err"; }
+  box.className = cls;
+
+  const c = job.counts || {};
+  const countsHtml = `<span class="mono" style="color:var(--muted);">Accts: <strong style="color:var(--text);">${c.accounts_synced ?? 0}</strong> · Tx: <strong style="color:var(--text);">${c.transactions_added ?? 0}</strong> · Zelle: <strong style="color:var(--text);">${c.zelle_synced ?? 0}</strong> · Docs: <strong style="color:var(--text);">${c.documents_archived ?? 0}</strong></span>`;
+  const moku = running
+    ? `<div class="moku-mini"><img class="mb" src="/assets/mokugyo.png" alt="" /><img class="mm" src="/assets/mokugyo-mallet.png" alt="" /></div>`
+    : "";
+
+  let actions = "";
+  if (running) {
+    actions = `<button class="danger" onclick="cancelLiveSync()">Cancel Sync</button>`;
+  } else {
+    if (st === "needs_login" || st === "no_data_captured") {
+      actions += `<button class="primary" onclick="openChaseInChrome()">Open Chase in Chrome</button>`;
+      actions += `<button class="gold" onclick="runLiveSync(true)">Retry Sync</button>`;
+      actions += `<button onclick="switchTab('io')">Import CSV/PDF Instead</button>`;
+    } else if (st === "needs_remote_debugging_toggle" || st === "cdp_rejected_or_403" || st === "cdp_unavailable") {
+      actions += `<button class="primary" onclick="openRemoteDebug()">Open Remote Debugging</button>`;
+      actions += `<button class="gold" onclick="runLiveSync(true)">Retry Sync</button>`;
+    }
+    actions += `<button onclick="dismissLiveBanner()">Dismiss</button>`;
+  }
+
+  const events = job.events || [];
+  const logHtml = STATE.showSyncLog && events.length
+    ? `<div class="live-log">${events.map(ev => `<div><span style="color:var(--gold);">[${esc((ev.ts||"").slice(11,19))}]</span> <span style="color:var(--cyan);">${esc(ev.stage)}</span> — ${esc(ev.message)}</div>`).join("")}</div>`
+    : "";
+
+  box.innerHTML = `
+    <div class="live-row">
+      <div class="live-left">
+        ${moku}
+        <span class="${pillCls}">${esc(st.toUpperCase().replace(/_/g, " "))}</span>
+        <div style="min-width:0;">
+          <div style="font-weight:600;">${esc(job.message || "Working…")}</div>
+          ${countsHtml}
+        </div>
+      </div>
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+        <button onclick="toggleSyncLog()">${STATE.showSyncLog ? "Hide Log" : "Show Log (" + events.length + ")"}</button>
+        ${actions}
+      </div>
+    </div>
+    ${logHtml}`;
+}
+
+window.toggleSyncLog = () => { STATE.showSyncLog = !STATE.showSyncLog; renderLiveBanner(); };
+window.dismissLiveBanner = () => { STATE.syncJob = null; renderLiveBanner(); };
+
+function startSyncPolling() {
+  if (STATE.pollTimer) clearInterval(STATE.pollTimer);
+  STATE.pollTimer = setInterval(async () => {
+    const snap = await api("/api/v1/sync/status");
+    STATE.syncJob = snap;
+    renderLiveBanner();
+    if (!snap.running) {
+      clearInterval(STATE.pollTimer);
+      STATE.pollTimer = null;
+      if (snap.result) inspectItem("Last Sync Result", snap.result);
+      await refreshAll();
+    }
+  }, 750);
+}
+
 async function refreshAll() {
-  const [st, ac, br, ho, po] = await Promise.all([
+  const profQs = STATE.profileFilter ? ("?profile_label=" + encodeURIComponent(STATE.profileFilter)) : "";
+  const [st, pr, ac, br, ho, po, sj] = await Promise.all([
     api("/api/v1/status"),
-    api("/api/v1/accounts"),
+    api("/api/v1/profiles"),
+    api("/api/v1/accounts" + profQs),
     api("/api/v1/auth/browsers"),
     api("/api/v1/hosting"),
-    api("/api/v1/policy")
+    api("/api/v1/policy"),
+    api("/api/v1/sync/status")
   ]);
   STATE.stats = st;
+  STATE.profiles = pr.profiles || [];
+  STATE.chromeProfiles = pr.chrome_profiles || [];
   STATE.accounts = ac.accounts || [];
   STATE.browsers = br;
   STATE.hosting = ho;
   STATE.policy = po;
+  if (sj && sj.status && sj.status !== "idle") {
+    STATE.syncJob = sj;
+    if (sj.running && !STATE.pollTimer) startSyncPolling();
+  }
 
   document.getElementById("navTxCount").textContent = st.vault?.transactions_count ?? 0;
   document.getElementById("navZelleCount").textContent = st.vault?.zelle_count ?? 0;
   document.getElementById("navDocCount").textContent = st.vault?.documents_count ?? 0;
+  document.getElementById("navProfCount").textContent = STATE.profiles.length;
   const pill = document.getElementById("hostModePill");
   pill.textContent = (ho.mode === "intranet") ? "INTRANET (LAN)" : "LOCAL ONLY";
   pill.className = "pill " + (ho.mode === "intranet" ? "ok" : "");
 
+  renderProfileSelector();
   renderSidebarAccounts();
+  renderLiveBanner();
   await loadTabData();
+}
+
+function renderProfileSelector() {
+  const sel = document.getElementById("profileSelect");
+  let opts = `<option value="">All Chase Logins (${STATE.profiles.length})</option>`;
+  for (const p of STATE.profiles) {
+    const selected = STATE.profileFilter === p.profile_id ? "selected" : "";
+    opts += `<option value="${esc(p.profile_id)}" ${selected}>${esc(p.label)} (${esc(p.account_scope)})${p.is_default ? " ★" : ""}</option>`;
+  }
+  sel.innerHTML = opts;
+  sel.onchange = async () => {
+    STATE.profileFilter = sel.value;
+    STATE.accountFilter = "";
+    await refreshAll();
+  };
 }
 
 function renderSidebarAccounts() {
   const host = document.getElementById("sidebarAccounts");
   if (!STATE.accounts.length) {
-    host.innerHTML = `<div class="kpi-sub" style="padding:6px;">No accounts archived yet. Sync Chrome or import a Chase CSV/QFX.</div>`;
+    host.innerHTML = `<div class="kpi-sub" style="padding:6px;">No accounts archived yet. Sign into Chase in Chrome and click <strong>Sync</strong>, or drop a Chase CSV/QFX/PDF in <strong>Import</strong>.</div>`;
     return;
   }
   const allActive = !STATE.accountFilter ? "active" : "";
   let html = `<button class="nav-item ${allActive}" onclick="setAccountFilter('')"><span>All Accounts</span><span class="badge">${STATE.accounts.length}</span></button>`;
+  const grouped = {};
   for (const a of STATE.accounts) {
-    const act = STATE.accountFilter === a.account_key ? "active" : "";
-    html += `<button class="nav-item ${act}" onclick="setAccountFilter('${esc(a.account_key)}')">
-      <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(a.account_name)}<br><small style="color:var(--muted);">${esc(a.mask_display || a.account_type)}</small></span>
-      <span class="mono" style="color:var(--gold);">${fmtMoney(a.current_balance)}</span>
-    </button>`;
+    const grp = a.profile_label || "default";
+    (grouped[grp] = grouped[grp] || []).push(a);
+  }
+  for (const [grp, list] of Object.entries(grouped)) {
+    const pObj = STATE.profiles.find(x => x.profile_id === grp);
+    html += `<div style="font-size:11px;color:var(--gold);padding:6px 6px 2px;font-weight:700;">${esc(pObj ? pObj.label : grp)}</div>`;
+    for (const a of list) {
+      const act = STATE.accountFilter === a.account_key ? "active" : "";
+      html += `<button class="nav-item ${act}" onclick="setAccountFilter('${esc(a.account_key)}')">
+        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(a.account_name)}<br><small style="color:var(--muted);">${esc(a.mask_display || a.account_type)}</small></span>
+        <span class="mono" style="color:var(--gold);">${fmtMoney(a.current_balance)}</span>
+      </button>`;
+    }
   }
   host.innerHTML = html;
 }
+
+window.switchTab = async (tabName) => {
+  STATE.tab = tabName;
+  document.querySelectorAll(".nav-item[data-tab]").forEach(b => b.classList.toggle("active", b.dataset.tab === tabName));
+  await loadTabData();
+};
 
 window.setAccountFilter = async (k) => {
   STATE.accountFilter = k;
@@ -471,6 +583,7 @@ window.setAccountFilter = async (k) => {
 
 async function loadTabData() {
   const qs = new URLSearchParams();
+  if (STATE.profileFilter) qs.set("profile_label", STATE.profileFilter);
   if (STATE.accountFilter) qs.set("account_key", STATE.accountFilter);
   if (STATE.startDate) qs.set("start_date", STATE.startDate);
   if (STATE.endDate) qs.set("end_date", STATE.endDate);
@@ -510,25 +623,27 @@ function renderMain() {
   if (STATE.tab === "overview") {
     el.innerHTML = `
       <div class="grid-kpi">
-        <div class="card"><h3>Accounts</h3><div class="kpi-val">${v.accounts_count ?? 0}</div><div class="kpi-sub">Masked & Policy Protected</div></div>
+        <div class="card"><h3>Accounts</h3><div class="kpi-val">${STATE.accounts.length}</div><div class="kpi-sub">${STATE.profiles.length} Chase login profile(s)</div></div>
         <div class="card"><h3>Transactions</h3><div class="kpi-val">${v.transactions_count ?? 0}</div><div class="kpi-sub">${esc(v.earliest_transaction_date || "—")} → ${esc(v.latest_transaction_date || "—")}</div></div>
         <div class="card"><h3>Zelle Activity</h3><div class="kpi-val">${v.zelle_count ?? 0}</div><div class="kpi-sub">Sent ${fmtMoney(STATE.zelleTotals?.sent_usd)} · Recv ${fmtMoney(STATE.zelleTotals?.received_usd)}</div></div>
-        <div class="card"><h3>Archived Docs</h3><div class="kpi-val">${v.documents_count ?? 0}</div><div class="kpi-sub">SHA-256 PDFs, Checks & Receipts</div></div>
+        <div class="card"><h3>Archived Docs</h3><div class="kpi-val">${v.documents_count ?? 0}</div><div class="kpi-sub">SHA-256 PDFs, Checks &amp; Receipts</div></div>
       </div>
       <div class="card" style="margin-bottom:14px;">
-        <h3>All-Time or Custom Date-Range Sync & Archive</h3>
+        <h3>All-Time or Custom Date-Range Sync &amp; Archive</h3>
         <div class="filter-bar" style="margin:8px 0 0;border:none;padding:0;background:transparent;">
           <label>Start: <input type="date" id="ovStart" value="${esc(STATE.startDate)}" /></label>
           <label>End: <input type="date" id="ovEnd" value="${esc(STATE.endDate)}" /></label>
           <button class="primary" onclick="runLiveSync(false)">Sync Selected Range</button>
           <button class="gold" onclick="runLiveSync(true)">Sync All-Time (Live Chrome)</button>
+          <button onclick="openChaseInChrome()">Open Chase in Chrome</button>
+          <button onclick="switchTab('io')">Drag &amp; Drop CSV / PDF</button>
           <button onclick="runExportBundle()">Export Archive Bundle</button>
         </div>
-        <p class="kpi-sub" style="margin-top:10px;">Strictly <strong>read-only</strong>: captures accounts, transactions, Zelle history, official PDF statements, check images & tax forms into <span class="mono">${esc(v.vault_dir || "")}</span>.</p>
+        <p class="kpi-sub" style="margin-top:10px;">Strictly <strong>read-only</strong>: syncs live progress in the top bar without blocking the UI. Vault: <span class="mono">${esc(v.vault_dir || "")}</span></p>
       </div>
       <div class="card">
         <h3>Recent Vault Activity</h3>
-        ${renderTxTable(STATE.transactions.slice(0, 15))}
+        ${renderTxTable(STATE.transactions.slice(0, 20))}
       </div>`;
     return;
   }
@@ -591,7 +706,7 @@ function renderMain() {
   if (STATE.tab === "documents") {
     el.innerHTML = `
       <div class="card">
-        <h3>SHA-256 Document, Statement & Check Vault (${STATE.documents.length})</h3>
+        <h3>SHA-256 Document, Statement &amp; Check Vault (${STATE.documents.length})</h3>
         <table>
           <thead><tr><th>Date</th><th>Type</th><th>Title</th><th>Size</th><th>SHA-256</th></tr></thead>
           <tbody>
@@ -612,15 +727,20 @@ function renderMain() {
   if (STATE.tab === "io") {
     el.innerHTML = `
       <div class="card" style="margin-bottom:14px;">
-        <h3>Offline File / Folder Importer (CSV, QFX/OFX, PDF Statements, Checks)</h3>
-        <div class="filter-bar" style="border:none;padding:0;background:transparent;margin-top:8px;">
-          <input id="impPath" placeholder="Local path to Chase CSV, QFX, PDF, or folder…" style="flex:1 1 320px;" />
-          <button class="primary" onclick="runOfflineImport()">Import into Vault</button>
+        <h3>Drag &amp; Drop Chase Files (CSV, QFX/OFX, PDF Statements, Check Scans)</h3>
+        <div class="dropzone" id="dropZone" onclick="document.getElementById('filePicker').click()">
+          <div style="font-size:15px;font-weight:700;color:var(--gold);">Drop Chase CSV, QFX, PDF Statements, or Check Images Here</div>
+          <div class="kpi-sub" style="margin-top:4px;">Or click to browse files · Imports straight into profile: <strong>${esc(STATE.profileFilter || "default")}</strong></div>
+          <input type="file" id="filePicker" multiple accept=".csv,.qfx,.ofx,.pdf,.png,.jpg,.jpeg,.webp" style="display:none;" />
+        </div>
+        <div class="filter-bar" style="border:none;padding:0;background:transparent;margin-top:12px;">
+          <input id="impPath" placeholder="Or paste a local folder/file path (e.g. C:\\Users\\...\\Downloads\\Chase)" style="flex:1 1 320px;" />
+          <button class="primary" onclick="runOfflineImport()">Import Local Path</button>
         </div>
         <div id="impResult" class="kpi-sub" style="margin-top:8px;"></div>
       </div>
       <div class="card">
-        <h3>Export Local Archive & Payment-Proof Bundle</h3>
+        <h3>Export Local Archive &amp; Payment-Proof Bundle</h3>
         <div class="filter-bar" style="border:none;padding:0;background:transparent;margin-top:8px;">
           <input id="expLabel" placeholder="Bundle label (e.g. 2025_all_chase)" value="chase_archive" />
           <input type="date" id="expStart" value="${esc(STATE.startDate)}" />
@@ -631,6 +751,7 @@ function renderMain() {
         <p class="kpi-sub">Generates <span class="mono">SUMMARY.md</span>, <span class="mono">transactions.csv/json</span>, <span class="mono">zelle_activity.csv/json</span>, copied PDFs/checks, and <span class="mono">MANIFEST_SHA256.json</span>.</p>
         <div id="expResult" class="kpi-sub" style="margin-top:8px;"></div>
       </div>`;
+    bindDropzone();
     return;
   }
 
@@ -638,6 +759,44 @@ function renderMain() {
     const browsers = STATE.browsers?.browsers || [];
     const pref = STATE.browsers?.preferred_browser || "chrome";
     el.innerHTML = `
+      <div class="card" style="margin-bottom:14px;">
+        <h3>Multi-Account Chase Login Profiles (${STATE.profiles.length})</h3>
+        <p class="kpi-sub">Manage multiple Chase logins (Personal, Business, Joint) mapped to separate Chrome profiles. Passwords are NEVER stored.</p>
+        <div class="profile-grid">
+          ${STATE.profiles.map(p => `
+            <div class="profile-card ${p.is_default ? 'selected' : ''}">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                <strong>${esc(p.label)}</strong>
+                ${p.is_default ? '<span class="pill ok">Default</span>' : `<span class="badge">${esc(p.account_scope)}</span>`}
+              </div>
+              <div class="kpi-sub mono">id: ${esc(p.profile_id)} · browser: ${esc(p.browser)}</div>
+              <div class="kpi-sub">Chrome Profile: <strong>${esc(p.profile_directory || "Active / Default")}</strong>${p.account_hint ? ` · ${esc(p.account_hint)}` : ""}</div>
+              <div class="kpi-sub">Last synced: ${esc(p.last_synced_at ? p.last_synced_at.slice(0,19).replace("T"," ") : "Never")}</div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;">
+                <button class="primary" onclick="runProfileSync('${esc(p.profile_id)}')">Sync</button>
+                <button onclick="openChaseInChrome('${esc(p.profile_id)}')">Open Chase</button>
+                ${!p.is_default ? `<button onclick="setDefaultProfile('${esc(p.profile_id)}')">Set Default</button>` : ""}
+                ${STATE.profiles.length > 1 ? `<button class="danger" onclick="removeProfile('${esc(p.profile_id)}')">Remove</button>` : ""}
+              </div>
+            </div>`).join("")}
+        </div>
+        <div class="filter-bar" style="margin-top:12px;margin-bottom:0;">
+          <input id="newProfLabel" placeholder="Profile Name (e.g. Business Chase)" style="flex:1 1 180px;" />
+          <select id="newProfScope">
+            <option value="personal">Personal</option>
+            <option value="business">Business</option>
+            <option value="joint">Joint</option>
+            <option value="trust">Trust</option>
+          </select>
+          <select id="newProfChromeDir">
+            <option value="">Auto / Active Chrome Profile</option>
+            ${STATE.chromeProfiles.map(cp => `<option value="${esc(cp.profile_directory)}">${esc(cp.display_name || cp.profile_directory)}${cp.email ? ' (' + esc(cp.email) + ')' : ''}</option>`).join("")}
+          </select>
+          <input id="newProfHint" placeholder="Optional email/hint" style="width:170px;" />
+          <button class="gold" onclick="addChaseProfile()">+ Add Chase Login</button>
+        </div>
+      </div>
+
       <div class="card" style="margin-bottom:14px;">
         <h3>Live Signed-In Browser Profile (Chrome-First CDP)</h3>
         <fieldset class="browser-grid">
@@ -651,13 +810,14 @@ function renderMain() {
             </div>`).join("")}
         </fieldset>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
-          <button class="primary" onclick="testLiveConnect()">Connect via Live ${esc((browsers.find(x=>x.id===pref)?.name)||"Chrome")}</button>
+          <button class="primary" onclick="testLiveConnect()">Test Live ${esc((browsers.find(x=>x.id===pref)?.name)||"Chrome")} Connection</button>
           <button onclick="openRemoteDebug()">Open Remote Debugging Page</button>
         </div>
         <div id="setupMsg" class="kpi-sub" style="margin-top:8px;"></div>
       </div>
+
       <div class="card">
-        <h3>Hosting & Local-First Security</h3>
+        <h3>Hosting &amp; Local-First Security</h3>
         <p class="kpi-sub">Canonical URL: <strong>${esc(STATE.hosting?.canonical_url || "https://roshi.chase.local/")}</strong> · Mode: <strong>${esc(STATE.hosting?.mode || "local_only")}</strong> · Read-Only Lock: <strong>ENFORCED</strong></p>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button onclick="toggleIntranet(false)">Local Only (127.0.0.1)</button>
@@ -665,6 +825,58 @@ function renderMain() {
         </div>
       </div>`;
   }
+}
+
+function bindDropzone() {
+  const dz = document.getElementById("dropZone");
+  const fp = document.getElementById("filePicker");
+  if (!dz || !fp) return;
+  dz.ondragover = (e) => { e.preventDefault(); dz.classList.add("dragover"); };
+  dz.ondragleave = () => dz.classList.remove("dragover");
+  dz.ondrop = async (e) => {
+    e.preventDefault();
+    dz.classList.remove("dragover");
+    if (e.dataTransfer?.files?.length) await uploadDroppedFiles(e.dataTransfer.files);
+  };
+  fp.onchange = async () => {
+    if (fp.files?.length) await uploadDroppedFiles(fp.files);
+    fp.value = "";
+  };
+}
+
+async function uploadDroppedFiles(fileList) {
+  const out = document.getElementById("impResult");
+  const filesPayload = [];
+  if (out) out.textContent = `Reading ${fileList.length} file(s)…`;
+  for (const f of Array.from(fileList)) {
+    const buf = await f.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    }
+    filesPayload.push({ filename: f.name, content_b64: btoa(bin) });
+  }
+  const res = await api("/api/v1/import/upload", {
+    method: "POST",
+    body: JSON.stringify({ profile_label: STATE.profileFilter || "default", files: filesPayload })
+  });
+  STATE.syncJob = {
+    running: false,
+    status: res.errors?.length ? "completed_with_errors" : "completed",
+    message: `Imported ${res.files_scanned || 0} file(s): ${res.transactions_added || 0} new transaction(s), ${res.transactions_updated || 0} updated, ${res.documents_archived || 0} doc(s) archived.`,
+    counts: {
+      accounts_synced: STATE.accounts.length,
+      transactions_added: res.transactions_added || 0,
+      zelle_synced: 0,
+      documents_archived: res.documents_archived || 0
+    },
+    events: []
+  };
+  if (out) out.textContent = STATE.syncJob.message;
+  inspectItem("Offline Upload Result", res);
+  renderLiveBanner();
+  await refreshAll();
 }
 
 function renderTxTable(list) {
@@ -699,78 +911,131 @@ window.applyFilters = async () => {
   STATE.txType = document.getElementById("fType")?.value || "";
   await loadTabData();
 };
-window.runLiveSync = async (allTime) => {
+
+window.runLiveSync = async (allTime, overrideProfile = null) => {
   const s = allTime ? "" : (document.getElementById("ovStart")?.value || STATE.startDate);
   const e = allTime ? "" : (document.getElementById("ovEnd")?.value || STATE.endDate);
-  showLoader("Syncing Chase Online (Read-Only)…", allTime ? "Pulling all-time archive from Live Chrome" : `Range ${s || "start"} → ${e || "present"}`);
-  try {
-    const res = await api("/api/v1/sync", { method: "POST", body: JSON.stringify({ start_date: s, end_date: e, account_filter: STATE.accountFilter }) });
-    inspectItem("Live Sync Result", res);
-    await refreshAll();
-  } finally { hideLoader(); }
+  const pid = overrideProfile !== null ? overrideProfile : (STATE.profileFilter || "");
+  STATE.showSyncLog = true;
+  const snap = await api("/api/v1/sync", {
+    method: "POST",
+    body: JSON.stringify({ profile_id: pid, start_date: s, end_date: e, account_filter: STATE.accountFilter })
+  });
+  STATE.syncJob = snap;
+  renderLiveBanner();
+  if (snap.running) startSyncPolling();
 };
+window.runProfileSync = (pid) => runLiveSync(true, pid);
+window.cancelLiveSync = async () => {
+  STATE.syncJob = await api("/api/v1/sync/cancel", { method: "POST", body: "{}" });
+  renderLiveBanner();
+};
+window.openChaseInChrome = async (pid = "") => {
+  const res = await api("/api/v1/auth/open-chase", { method: "POST", body: JSON.stringify({ profile_id: pid || STATE.profileFilter }) });
+  STATE.syncJob = {
+    running: false,
+    status: "needs_login",
+    message: `Opened Chase Online in ${res.browser_id || "Chrome"}${res.profile_directory ? " (" + res.profile_directory + ")" : ""}. Sign in natively, then click Retry Sync.`,
+    counts: {},
+    events: []
+  };
+  renderLiveBanner();
+};
+
+window.addChaseProfile = async () => {
+  const label = (document.getElementById("newProfLabel")?.value || "").trim();
+  if (!label) return;
+  await api("/api/v1/profiles", {
+    method: "POST",
+    body: JSON.stringify({
+      action: "upsert",
+      label,
+      account_scope: document.getElementById("newProfScope")?.value || "personal",
+      profile_directory: document.getElementById("newProfChromeDir")?.value || "",
+      account_hint: (document.getElementById("newProfHint")?.value || "").trim()
+    })
+  });
+  await refreshAll();
+};
+window.setDefaultProfile = async (pid) => {
+  await api("/api/v1/profiles", { method: "POST", body: JSON.stringify({ action: "set_default", profile_id: pid }) });
+  await refreshAll();
+};
+window.removeProfile = async (pid) => {
+  await api("/api/v1/profiles", { method: "POST", body: JSON.stringify({ action: "remove", profile_id: pid }) });
+  if (STATE.profileFilter === pid) STATE.profileFilter = "";
+  await refreshAll();
+};
+
 window.runOfflineImport = async () => {
   const p = document.getElementById("impPath").value.trim();
   if (!p) return;
-  showLoader("Importing Chase Files…", p);
-  try {
-    const res = await api("/api/v1/import", { method: "POST", body: JSON.stringify({ path: p }) });
-    document.getElementById("impResult").textContent = `Imported ${res.transactions_added || 0} new tx, ${res.documents_archived || 0} docs.`;
-    inspectItem("Import Result", res);
-    await refreshAll();
-  } finally { hideLoader(); }
+  const res = await api("/api/v1/import", {
+    method: "POST",
+    body: JSON.stringify({ path: p, profile_label: STATE.profileFilter || "default" })
+  });
+  const msg = res.error
+    ? `Import error: ${res.error}`
+    : `Imported ${res.files_scanned || 0} file(s): ${res.transactions_added || 0} new tx, ${res.documents_archived || 0} docs.`;
+  document.getElementById("impResult").textContent = msg;
+  STATE.syncJob = { running: false, status: res.error ? "error" : "completed", message: msg, counts: { transactions_added: res.transactions_added || 0, documents_archived: res.documents_archived || 0 }, events: [] };
+  renderLiveBanner();
+  inspectItem("Import Result", res);
+  await refreshAll();
 };
+
 window.runExportBundle = async (txType = "") => {
-  showLoader("Building SHA-256 Export Bundle…", "Packaging CSV, JSON, Markdown & archived documents");
-  try {
-    const res = await api("/api/v1/export", {
-      method: "POST",
-      body: JSON.stringify({
-        scope_label: txType ? `chase_${txType}` : "chase_archive",
-        start_date: STATE.startDate,
-        end_date: STATE.endDate,
-        account_key: STATE.accountFilter,
-        query: STATE.txQuery,
-        tx_type: txType
-      })
-    });
-    inspectItem("Exported Archive Bundle", res);
-  } finally { hideLoader(); }
+  const res = await api("/api/v1/export", {
+    method: "POST",
+    body: JSON.stringify({
+      scope_label: txType ? `chase_${txType}` : "chase_archive",
+      profile_label: STATE.profileFilter,
+      start_date: STATE.startDate,
+      end_date: STATE.endDate,
+      account_key: STATE.accountFilter,
+      query: STATE.txQuery,
+      tx_type: txType
+    })
+  });
+  STATE.syncJob = { running: false, status: "completed", message: `Exported SHA-256 archive bundle to ${res.bundle_dir || ""}`, counts: res.counts || {}, events: [] };
+  renderLiveBanner();
+  inspectItem("Exported Archive Bundle", res);
 };
+
 window.runCustomExport = async () => {
-  showLoader("Building SHA-256 Export Bundle…", "Packaging filtered Chase archive");
-  try {
-    const res = await api("/api/v1/export", {
-      method: "POST",
-      body: JSON.stringify({
-        scope_label: document.getElementById("expLabel").value || "chase_archive",
-        start_date: document.getElementById("expStart").value,
-        end_date: document.getElementById("expEnd").value,
-        counterparty: document.getElementById("expCp").value,
-        account_key: STATE.accountFilter
-      })
-    });
-    document.getElementById("expResult").textContent = `Exported to: ${res.bundle_dir || ""}`;
-    inspectItem("Exported Archive Bundle", res);
-  } finally { hideLoader(); }
+  const res = await api("/api/v1/export", {
+    method: "POST",
+    body: JSON.stringify({
+      scope_label: document.getElementById("expLabel").value || "chase_archive",
+      profile_label: STATE.profileFilter,
+      start_date: document.getElementById("expStart").value,
+      end_date: document.getElementById("expEnd").value,
+      counterparty: document.getElementById("expCp").value,
+      account_key: STATE.accountFilter
+    })
+  });
+  document.getElementById("expResult").textContent = `Exported to: ${res.bundle_dir || ""}`;
+  inspectItem("Exported Archive Bundle", res);
 };
+
 window.selectBrowser = async (id) => {
   if (STATE.browsers) STATE.browsers.preferred_browser = id;
   renderMain();
   await api("/api/v1/auth/browser", { method: "POST", body: JSON.stringify({ browser: id }) });
 };
 window.testLiveConnect = async () => {
-  showLoader("Attaching to Live Browser…", "Checking signed-in Chase Online session");
-  try {
-    const res = await api("/api/v1/auth/connect", { method: "POST", body: JSON.stringify({}) });
-    document.getElementById("setupMsg").textContent = res.message || `Status: ${res.status}`;
-    inspectItem("Live Chrome Connection", res);
-    await refreshAll();
-  } finally { hideLoader(); }
+  const res = await api("/api/v1/auth/connect", { method: "POST", body: JSON.stringify({ profile_id: STATE.profileFilter }) });
+  const msgEl = document.getElementById("setupMsg");
+  if (msgEl) msgEl.textContent = res.message || `Status: ${res.status}`;
+  STATE.syncJob = { running: false, status: res.status || "connected", message: res.message || `Connection status: ${res.status}`, counts: { accounts_synced: res.detected_accounts_count || 0 }, events: [] };
+  renderLiveBanner();
+  inspectItem("Live Chrome Connection", res);
+  await refreshAll();
 };
 window.openRemoteDebug = async () => {
   const res = await api("/api/v1/auth/open-remote-debugging", { method: "POST", body: JSON.stringify({ force_open: true }) });
-  document.getElementById("setupMsg").textContent = `Opened ${res.remote_debugging_url || "remote debugging"}`;
+  const msgEl = document.getElementById("setupMsg");
+  if (msgEl) msgEl.textContent = `Opened ${res.remote_debugging_url || "remote debugging"}`;
 };
 window.toggleIntranet = async (on) => {
   await api("/api/v1/hosting", { method: "POST", body: JSON.stringify({ action: on ? "enable_intranet" : "disable_intranet" }) });
@@ -778,14 +1043,10 @@ window.toggleIntranet = async (on) => {
 };
 
 document.querySelectorAll(".nav-item[data-tab]").forEach(btn => {
-  btn.onclick = async () => {
-    document.querySelectorAll(".nav-item[data-tab]").forEach(b => b.classList.remove("active"));
-    btn.classList.add("active");
-    STATE.tab = btn.dataset.tab;
-    await loadTabData();
-  };
+  btn.onclick = () => switchTab(btn.dataset.tab);
 });
 document.getElementById("btnQuickSync").onclick = () => runLiveSync(true);
+document.getElementById("btnSyncAll").onclick = () => runLiveSync(true, "all");
 
 if ("serviceWorker" in navigator && isCanonicalOrigin()) {
   navigator.serviceWorker.register("/sw.js").catch(() => {});
@@ -829,7 +1090,6 @@ def _is_port_open(port: int) -> bool:
 
 
 def ensure_dashboard_running(port: int = DEFAULT_DASHBOARD_PORT) -> dict[str, Any]:
-    """Ensure the local Chase dashboard daemon is running on loopback port `port`."""
     if _is_port_open(port):
         register_with_server_manager(port=port)
         return {"started": False, "already_running": True, "port": port, "canonical_url": f"{CANONICAL_URL}/"}
@@ -859,6 +1119,9 @@ def ensure_dashboard_running(port: int = DEFAULT_DASHBOARD_PORT) -> dict[str, An
 
 
 def _make_handler(vault: ChaseVault, port: int):
+    profiles_store = ChaseProfileStore(vault.config_dir)
+    job_mgr = get_sync_job_manager()
+
     class ChaseDashboardHandler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:
             return
@@ -880,11 +1143,11 @@ def _make_handler(vault: ChaseVault, port: int):
             self.end_headers()
             self.wfile.write(data)
 
-        def _read_json(self) -> dict[str, Any]:
+        def _read_json(self, max_bytes: int = 35_000_000) -> dict[str, Any]:
             length = int(self.headers.get("Content-Length") or 0)
             if length <= 0:
                 return {}
-            raw = self.rfile.read(min(length, 2_000_000))
+            raw = self.rfile.read(min(length, max_bytes))
             try:
                 val = json.loads(raw.decode("utf-8"))
                 return val if isinstance(val, dict) else {}
@@ -949,18 +1212,30 @@ def _make_handler(vault: ChaseVault, port: int):
                         "read_only": True,
                         "canonical_url": f"{CANONICAL_URL}/",
                         "vault": vault.get_stats(),
+                        "profiles_count": len(profiles_store.list_profiles()),
                         "connectors": list_connectors(),
                         "ecosystem": get_ecosystem_status(),
                     },
                 )
+            if path == "/api/v1/profiles":
+                return self._send_json(
+                    200,
+                    {
+                        "profiles": profiles_store.list_profiles(),
+                        "chrome_profiles": profiles_store.discover_chrome_profiles("chrome"),
+                    },
+                )
+            if path == "/api/v1/sync/status":
+                return self._send_json(200, job_mgr.snapshot())
             if path == "/api/v1/accounts":
-                return self._send_json(200, {"accounts": vault.list_accounts()})
+                return self._send_json(200, {"accounts": vault.list_accounts(profile_label=q("profile_label"))})
             if path == "/api/v1/transactions":
                 return self._send_json(
                     200,
                     vault.search_transactions(
                         query=q("query"),
                         account_key=q("account_key"),
+                        profile_label=q("profile_label"),
                         start_date=q("start_date"),
                         end_date=q("end_date"),
                         tx_type=q("tx_type"),
@@ -974,6 +1249,7 @@ def _make_handler(vault: ChaseVault, port: int):
                     200,
                     vault.list_zelle_activity(
                         account_key=q("account_key"),
+                        profile_label=q("profile_label"),
                         start_date=q("start_date"),
                         end_date=q("end_date"),
                         counterparty=q("counterparty"),
@@ -988,6 +1264,7 @@ def _make_handler(vault: ChaseVault, port: int):
                     vault.list_documents(
                         doc_type=q("doc_type"),
                         account_key=q("account_key"),
+                        profile_label=q("profile_label"),
                         start_date=q("start_date"),
                         end_date=q("end_date"),
                         query=q("query"),
@@ -1006,6 +1283,7 @@ def _make_handler(vault: ChaseVault, port: int):
                         start_date=q("start_date"),
                         end_date=q("end_date"),
                         account_key=q("account_key"),
+                        profile_label=q("profile_label"),
                         group_by=q("group_by", "month"),
                     ),
                 )
@@ -1026,31 +1304,88 @@ def _make_handler(vault: ChaseVault, port: int):
                 return
             body = self._read_json()
 
+            if path == "/api/v1/profiles":
+                if not self._require_loopback():
+                    return
+                act = str(body.get("action") or "upsert").strip().lower()
+                try:
+                    if act == "set_default":
+                        return self._send_json(200, profiles_store.set_default(str(body.get("profile_id") or "")))
+                    if act == "remove":
+                        return self._send_json(200, profiles_store.remove_profile(str(body.get("profile_id") or "")))
+                    return self._send_json(
+                        200,
+                        profiles_store.upsert_profile(
+                            profile_id=str(body.get("profile_id") or ""),
+                            label=str(body.get("label") or ""),
+                            account_scope=str(body.get("account_scope") or "personal"),
+                            browser=str(body.get("browser") or "chrome"),
+                            profile_directory=str(body.get("profile_directory") or ""),
+                            account_hint=str(body.get("account_hint") or ""),
+                            notes=str(body.get("notes") or ""),
+                            set_default=bool(body.get("set_default", False)),
+                        ),
+                    )
+                except Exception as exc:
+                    return self._send_json(400, {"error": str(exc)})
+
             if path == "/api/v1/sync":
                 if not self._require_loopback():
                     return
-                res = sync_chase_live(
+                snap = job_mgr.start(
                     vault,
+                    profile_id=str(body.get("profile_id") or ""),
                     scopes=body.get("scopes"),
                     start_date=str(body.get("start_date") or ""),
                     end_date=str(body.get("end_date") or ""),
                     account_filter=str(body.get("account_filter") or ""),
                     browser_id=str(body.get("browser") or ""),
                 )
-                return self._send_json(200, res)
+                return self._send_json(202, snap)
+            if path == "/api/v1/sync/cancel":
+                if not self._require_loopback():
+                    return
+                return self._send_json(200, job_mgr.cancel())
             if path == "/api/v1/import":
                 if not self._require_loopback():
                     return
-                res = import_path(
-                    vault,
-                    str(body.get("path") or ""),
-                    account_key=str(body.get("account_key") or ""),
-                    account_name=str(body.get("account_name") or ""),
-                )
+                try:
+                    res = import_path(
+                        vault,
+                        str(body.get("path") or ""),
+                        account_key=str(body.get("account_key") or ""),
+                        account_name=str(body.get("account_name") or ""),
+                        profile_label=str(body.get("profile_label") or "default"),
+                    )
+                    return self._send_json(200, res)
+                except Exception as exc:
+                    return self._send_json(400, {"error": str(exc)})
+            if path == "/api/v1/import/upload":
+                if not self._require_loopback():
+                    return
+                files_in = body.get("files") or []
+                if not isinstance(files_in, list) or not files_in:
+                    return self._send_json(400, {"error": "No files provided."})
+                prof = str(body.get("profile_label") or "default")
+                with tempfile.TemporaryDirectory(prefix="roshi_chase_upload_") as tmpd:
+                    tmp_root = Path(tmpd)
+                    for item in files_in[:50]:
+                        if not isinstance(item, dict):
+                            continue
+                        fname = Path(str(item.get("filename") or "upload.bin")).name
+                        b64 = str(item.get("content_b64") or "")
+                        if not fname or not b64:
+                            continue
+                        try:
+                            (tmp_root / fname).write_bytes(base64.b64decode(b64))
+                        except Exception:
+                            continue
+                    res = import_path(vault, tmp_root, profile_label=prof)
                 return self._send_json(200, res)
             if path == "/api/v1/export":
                 res = vault.export_archive_bundle(
                     scope_label=str(body.get("scope_label") or "chase_archive"),
+                    profile_label=str(body.get("profile_label") or ""),
                     start_date=str(body.get("start_date") or ""),
                     end_date=str(body.get("end_date") or ""),
                     account_key=str(body.get("account_key") or ""),
@@ -1064,10 +1399,29 @@ def _make_handler(vault: ChaseVault, port: int):
                     return
                 saved = save_preferred_browser(str(body.get("browser") or "chrome"), vault.config_dir)
                 return self._send_json(200, {"preferred_browser": saved})
+            if path == "/api/v1/auth/open-chase":
+                if not self._require_loopback():
+                    return
+                pid = str(body.get("profile_id") or "")
+                try:
+                    prof = profiles_store.get_profile(pid)
+                except Exception:
+                    prof = {"browser": "chrome", "profile_directory": "", "account_hint": ""}
+                res = open_url_in_user_browser(
+                    CHASE_HOME_URL,
+                    browser_id=str(prof.get("browser") or "chrome"),
+                    profile_directory=str(prof.get("profile_directory") or "") or None,
+                    account_hint=str(prof.get("account_hint") or "") or None,
+                )
+                return self._send_json(200, res)
             if path == "/api/v1/auth/connect":
                 if not self._require_loopback():
                     return
-                res = connect_chase_browser(browser_id=str(body.get("browser") or ""), vault=vault)
+                res = connect_chase_browser(
+                    profile_id=str(body.get("profile_id") or ""),
+                    browser_id=str(body.get("browser") or ""),
+                    vault=vault,
+                )
                 return self._send_json(200, res)
             if path == "/api/v1/auth/open-remote-debugging":
                 if not self._require_loopback():

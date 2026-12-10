@@ -1,6 +1,7 @@
 """Standalone CLI for Roshi's Chase Bank MCP (`roshi-chase-cli`).
 
-First-class support for Hermes, OpenClaw, goose, Cline, scripts, and CLI-locked privacy policy administration.
+First-class support for Hermes, OpenClaw, goose, Cline, scripts, multi-account Chase profiles,
+and CLI-locked privacy policy administration.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from .importers import import_path
 from .live_browser import discover_system_browsers
 from .policy import load_policy, save_policy
 from .process_identity import apply_current_process_identity
+from .profiles import ChaseProfileStore
 from .roshi_ecosystem import get_ecosystem_status, register_with_server_manager
 from .vault import ChaseVault
 
@@ -32,18 +34,36 @@ def _print(payload: Any) -> int:
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="roshi-chase-cli",
-        description="Roshi's Chase Bank MCP — Local-First Read-Only Archive, Zelle, Statements & FTS5 Vault CLI",
+        description="Roshi's Chase Bank MCP — Local-First Read-Only Multi-Account Archive, Zelle, Statements & FTS5 Vault CLI",
     )
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    sub.add_parser("doctor", help="Inspect health, vault stats, Chrome CDP readiness, and ecosystem status")
+    sub.add_parser("doctor", help="Inspect health, profiles, vault stats, Chrome readiness, and ecosystem status")
+
+    c_prof = sub.add_parser("profiles", help="Manage multiple Chase login profiles (Personal, Business, Joint, etc.)")
+    psub = c_prof.add_subparsers(dest="prof_cmd", required=True)
+    psub.add_parser("list", help="List registered Chase login profiles and Chrome profiles")
+    p_add = psub.add_parser("add", help="Add or update a Chase login profile")
+    p_add.add_argument("label", help="Display label (e.g. 'Business Chase')")
+    p_add.add_argument("--profile-id", default="")
+    p_add.add_argument("--scope", default="personal", choices=["personal", "business", "joint", "trust", "other"])
+    p_add.add_argument("--browser", default="chrome")
+    p_add.add_argument("--chrome-profile", default="", help="Chrome --profile-directory (e.g. 'Default', 'Profile 1')")
+    p_add.add_argument("--hint", default="", help="Optional account/email hint")
+    p_add.add_argument("--default", action="store_true", help="Set as default profile")
+    p_def = psub.add_parser("set-default", help="Set default Chase login profile")
+    p_def.add_argument("profile_id")
+    p_rm = psub.add_parser("remove", help="Remove a Chase login profile registration")
+    p_rm.add_argument("profile_id")
 
     c_conn = sub.add_parser("connect", help="Attach read-only to signed-in Chrome profile on Chase Online")
+    c_conn.add_argument("--profile", default="")
     c_conn.add_argument("--browser", default="")
     c_conn.add_argument("--profile-directory", default="")
 
     c_sync = sub.add_parser("sync", help="Pull Chase accounts, transactions, Zelle, statements & checks (read-only)")
+    c_sync.add_argument("--profile", default="", help="Chase profile ID or 'all' to sync every registered login")
     c_sync.add_argument("--start-date", default="", help="Start date YYYY-MM-DD (blank = all-time)")
     c_sync.add_argument("--end-date", default="", help="End date YYYY-MM-DD (blank = present)")
     c_sync.add_argument("--scopes", default="", help="Comma-separated scopes (accounts,transactions,zelle,statements,checks,tax_docs)")
@@ -52,13 +72,16 @@ def build_parser() -> argparse.ArgumentParser:
 
     c_imp = sub.add_parser("import", help="Offline import of Chase CSV, QFX/OFX, PDF statements, check images, or folder")
     c_imp.add_argument("path", help="File or directory path")
+    c_imp.add_argument("--profile", default="default")
     c_imp.add_argument("--account-key", default="")
     c_imp.add_argument("--account-name", default="")
 
-    sub.add_parser("accounts", help="List vaulted Chase accounts (masked)")
+    c_acct = sub.add_parser("accounts", help="List vaulted Chase sub-accounts (masked)")
+    c_acct.add_argument("--profile", default="")
 
     c_search = sub.add_parser("search", help="Search vaulted Chase transactions & documents")
     c_search.add_argument("query", nargs="?", default="")
+    c_search.add_argument("--profile", default="")
     c_search.add_argument("--account-key", default="")
     c_search.add_argument("--start-date", default="")
     c_search.add_argument("--end-date", default="")
@@ -67,6 +90,7 @@ def build_parser() -> argparse.ArgumentParser:
     c_search.add_argument("--limit", type=int, default=100)
 
     c_zelle = sub.add_parser("zelle", help="Search & total Chase Zelle activity")
+    c_zelle.add_argument("--profile", default="")
     c_zelle.add_argument("--start-date", default="")
     c_zelle.add_argument("--end-date", default="")
     c_zelle.add_argument("--counterparty", default="")
@@ -74,18 +98,21 @@ def build_parser() -> argparse.ArgumentParser:
     c_zelle.add_argument("--query", default="")
 
     c_docs = sub.add_parser("docs", help="List archived PDF statements, check images, Zelle receipts & tax docs")
+    c_docs.add_argument("--profile", default="")
     c_docs.add_argument("--doc-type", default="")
     c_docs.add_argument("--start-date", default="")
     c_docs.add_argument("--end-date", default="")
     c_docs.add_argument("--query", default="")
 
     c_cf = sub.add_parser("cashflow", help="Summarize cashflow & Zelle totals")
+    c_cf.add_argument("--profile", default="")
     c_cf.add_argument("--start-date", default="")
     c_cf.add_argument("--end-date", default="")
     c_cf.add_argument("--group-by", default="month", choices=["month", "category", "counterparty", "tx_type"])
 
     c_exp = sub.add_parser("export", help="Export all-time or date-range SHA-256 local archive bundle")
     c_exp.add_argument("--label", default="chase_archive")
+    c_exp.add_argument("--profile", default="")
     c_exp.add_argument("--start-date", default="")
     c_exp.add_argument("--end-date", default="")
     c_exp.add_argument("--account-key", default="")
@@ -114,6 +141,7 @@ def main(argv: list[str] | None = None) -> int:
     apply_current_process_identity(SERVICE_ID, SERVICE_NAME)
     args = build_parser().parse_args(argv)
     v = ChaseVault()
+    pstore = ChaseProfileStore(v.config_dir)
 
     if args.cmd == "doctor":
         return _print(
@@ -123,6 +151,7 @@ def main(argv: list[str] | None = None) -> int:
                 "canonical_url": f"{CANONICAL_URL}/",
                 "read_only_enforced": True,
                 "vault": v.get_stats(),
+                "profiles": pstore.list_profiles(),
                 "policy": load_policy(v.config_dir).to_dict(),
                 "browsers": discover_system_browsers(v.config_dir),
                 "hosting": get_hosting_status(v.config_dir),
@@ -130,9 +159,29 @@ def main(argv: list[str] | None = None) -> int:
                 "ecosystem": get_ecosystem_status(),
             }
         )
+    if args.cmd == "profiles":
+        if args.prof_cmd == "list":
+            return _print({"profiles": pstore.list_profiles(), "chrome_profiles": pstore.discover_chrome_profiles("chrome")})
+        if args.prof_cmd == "add":
+            return _print(
+                pstore.upsert_profile(
+                    profile_id=args.profile_id,
+                    label=args.label,
+                    account_scope=args.scope,
+                    browser=args.browser,
+                    profile_directory=args.chrome_profile,
+                    account_hint=args.hint,
+                    set_default=bool(args.default),
+                )
+            )
+        if args.prof_cmd == "set-default":
+            return _print(pstore.set_default(args.profile_id))
+        if args.prof_cmd == "remove":
+            return _print(pstore.remove_profile(args.profile_id))
     if args.cmd == "connect":
         return _print(
             connect_chase_browser(
+                profile_id=args.profile,
                 browser_id=args.browser,
                 profile_directory=args.profile_directory or None,
                 vault=v,
@@ -143,6 +192,7 @@ def main(argv: list[str] | None = None) -> int:
         return _print(
             sync_chase_live(
                 v,
+                profile_id=args.profile,
                 scopes=scopes,
                 start_date=args.start_date,
                 end_date=args.end_date,
@@ -151,13 +201,22 @@ def main(argv: list[str] | None = None) -> int:
             )
         )
     if args.cmd == "import":
-        return _print(import_path(v, args.path, account_key=args.account_key, account_name=args.account_name))
+        return _print(
+            import_path(
+                v,
+                args.path,
+                profile_label=args.profile,
+                account_key=args.account_key,
+                account_name=args.account_name,
+            )
+        )
     if args.cmd == "accounts":
-        return _print({"accounts": v.list_accounts()})
+        return _print({"accounts": v.list_accounts(profile_label=args.profile)})
     if args.cmd == "search":
         return _print(
             v.search_transactions(
                 query=args.query,
+                profile_label=args.profile,
                 account_key=args.account_key,
                 start_date=args.start_date,
                 end_date=args.end_date,
@@ -169,6 +228,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "zelle":
         return _print(
             v.list_zelle_activity(
+                profile_label=args.profile,
                 start_date=args.start_date,
                 end_date=args.end_date,
                 counterparty=args.counterparty,
@@ -179,6 +239,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "docs":
         return _print(
             v.list_documents(
+                profile_label=args.profile,
                 doc_type=args.doc_type,
                 start_date=args.start_date,
                 end_date=args.end_date,
@@ -186,11 +247,19 @@ def main(argv: list[str] | None = None) -> int:
             )
         )
     if args.cmd == "cashflow":
-        return _print(v.summarize_cashflow(start_date=args.start_date, end_date=args.end_date, group_by=args.group_by))
+        return _print(
+            v.summarize_cashflow(
+                profile_label=args.profile,
+                start_date=args.start_date,
+                end_date=args.end_date,
+                group_by=args.group_by,
+            )
+        )
     if args.cmd == "export":
         return _print(
             v.export_archive_bundle(
                 scope_label=args.label,
+                profile_label=args.profile,
                 start_date=args.start_date,
                 end_date=args.end_date,
                 account_key=args.account_key,
