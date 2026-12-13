@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "roshi-chase-mcp"
-version = "0.1.0"
+version = "0.1.1"
 description = "Roshi's Chase Bank MCP — 100% local, strictly read-only Chase Bank archive, Zelle activity & receipts, official PDF statements, cleared check images, CSV/QFX offline importer, SQLite FTS5 search, SHA-256 export bundles, CLI, and localhost studio dashboard."
 readme = "README.md"
 license = "MIT"
