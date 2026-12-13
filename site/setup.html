@@ -4,32 +4,36 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>Setup &amp; CLI — Roshi's Chase Bank MCP</title>
-<link rel="icon" href="../assets/logo.png" />
+<link rel="icon" href="assets/logo.png" />
 <style>
-  :root { --bg:#08101c; --panel:#0d1728; --gold:#d4a853; --text:#e8eef7; --muted:#93a4bd; }
+  :root { --bg:#08101c; --panel:#0d1728; --gold:#d4a853; --cyan:#38bdf8; --text:#e8eef7; --muted:#93a4bd; }
   body { margin:0; background:var(--bg); color:var(--text); font:16px/1.6 system-ui,-apple-system,Segoe UI,sans-serif; }
   nav { display:flex; align-items:center; justify-content:space-between; padding:14px 24px; background:#091323; border-bottom:1px solid rgba(212,168,83,0.22); }
   nav a { color:var(--text); text-decoration:none; margin-left:18px; font-weight:600; font-size:14px; }
   nav a:hover, nav a.active { color:var(--gold); }
   .wrap { max-width:960px; margin:0 auto; padding:28px 20px 60px; }
   pre { background:#050b14; padding:14px; border-radius:10px; overflow:auto; border:1px solid rgba(148,163,184,0.2); }
+  code { color:#bae6fd; background:rgba(56,189,248,0.1); padding:0.1em 0.38em; border-radius:6px; font-size:0.9em; }
+  pre code { background:none; padding:0; }
   h1, h2 { color:var(--gold); }
+  footer { border-top:1px solid rgba(212,168,83,0.2); padding:20px; text-align:center; color:var(--muted); font-size:14px; }
+  footer a { color:var(--cyan); text-decoration:none; }
 </style>
 </head>
 <body>
 <nav>
-  <strong style="color:var(--gold);">Roshi's Chase Bank MCP</strong>
+  <strong style="color:var(--gold);">Roshi's Chase Bank MCP <small style="color:var(--muted);font-weight:500;">v0.1.0</small></strong>
   <div>
     <a href="index.html">Home</a>
     <a href="capabilities.html">Capabilities</a>
     <a class="active" href="setup.html">Setup &amp; CLI</a>
     <a href="security.html">Read-Only Security</a>
-    <a href="https://github.com/RIAEvangelist/roshi-chase-mcp">GitHub</a>
+    <a href="https://github.com/RIAEvangelist/roshi-chase-mcp" target="_blank" rel="noopener">GitHub ↗</a>
   </div>
 </nav>
 <div class="wrap">
-  <h1>Setup &amp; Multi-AI CLI</h1>
-  <p>Runs locally on Windows, macOS, and Linux for <strong>Hermes</strong>, <strong>OpenClaw</strong>, <strong>Antigravity</strong>, <strong>Claude Code</strong>, <strong>Codex</strong>, <strong>VS Code</strong>, and custom scripts.</p>
+  <h1>Setup, Multi-Profile CLI &amp; 19 MCP Tools (v0.1.0)</h1>
+  <p>Runs locally on Windows, macOS, and Linux for <strong>Hermes</strong>, <strong>OpenClaw</strong>, <strong>Antigravity</strong>, <strong>Claude Code</strong>, <strong>Codex</strong>, <strong>VS Code</strong>, and custom scripts. Dashboard serves canonically at <code>https://roshi.chase.local/</code> (and opt-in LAN mDNS <code>https://&lt;machine&gt;-roshi-chase.local/</code>).</p>
   <h2>MCP Configuration</h2>
   <pre><code>{
   "mcpServers": {
@@ -41,12 +45,18 @@
 }</code></pre>
   <h2>CLI Commands</h2>
   <pre><code>roshi-chase-cli doctor
+roshi-chase-cli profiles list
+roshi-chase-cli profiles add "Business Chase" --profile-id business --scope business
 roshi-chase-cli connect
 roshi-chase-cli sync --start-date 2025-01-01 --end-date 2025-12-31
 roshi-chase-cli import ~/Downloads/ChaseExports
-roshi-chase-cli zelle --counterparty "Jane Doe"
+roshi-chase-cli zelle --counterparty "Sample Counterparty"
 roshi-chase-cli export --label 2025_archive --start-date 2025-01-01 --end-date 2025-12-31
 roshi-chase-cli hosting open-dashboard</code></pre>
 </div>
+<footer>
+  Roshi's Chase Bank MCP v0.1.0 · Canonical URL: <code>https://roshi.chase.local/</code> ·
+  <a href="https://github.com/RIAEvangelist/roshi-chase-mcp" target="_blank" rel="noopener">GitHub Repository</a> · Local-First MIT Software
+</footer>
 </body>
 </html>
