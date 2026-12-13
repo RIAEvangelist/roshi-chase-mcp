@@ -1,0 +1,19 @@
+{
+  "name": "roshi-chase-mcp-marketplace",
+  "owner": {
+    "name": "RIAEvangelist (Roshi)",
+    "url": "https://github.com/RIAEvangelist"
+  },
+  "metadata": {
+    "description": "Official plugin marketplace for Roshi's Chase Bank MCP — strictly read-only Chase Bank archive, Zelle receipts, statements, check scans & SHA-256 export bundles.",
+    "version": "0.1.1"
+  },
+  "plugins": [
+    {
+      "name": "roshi-chase-mcp",
+      "description": "Read-only Chase Bank archive, Zelle activity & receipts, official PDF statements, cleared check images, CSV/QFX importer & SQLite FTS5 vault.",
+      "version": "0.1.1",
+      "source": "./"
+    }
+  ]
+}

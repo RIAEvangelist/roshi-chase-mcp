@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
@@ -21,7 +21,7 @@
 </head>
 <body>
 <nav>
-  <strong style="color:var(--gold);">Roshi's Chase Bank MCP <small style="color:var(--muted);font-weight:500;">v0.1.0</small></strong>
+  <strong style="color:var(--gold);">Roshi's Chase Bank MCP <small style="color:var(--muted);font-weight:500;">v0.1.1</small></strong>
   <div>
     <a href="index.html">Home</a>
     <a href="capabilities.html">Capabilities</a>
@@ -32,13 +32,13 @@
 </nav>
 <div class="wrap">
   <h1>Read-Only Financial Guardrails, TWiN's Bridge &amp; Intranet Privacy</h1>
-  <div class="card"><h2>Hard-Enforced Read-Only Mode</h2><p>v0.1.0 blocks all money-movement URLs and submit actions (Zelle send/request, transfers, wires, Bill Pay). It pulls data locally and never mutates your bank account.</p></div>
+  <div class="card"><h2>Hard-Enforced Read-Only Mode</h2><p>v0.1.1 blocks all money-movement URLs and submit actions (Zelle send/request, transfers, wires, Bill Pay). It pulls data locally and never mutates your bank account.</p></div>
   <div class="card"><h2>TWiN's Bridge Zero-Prompt Priority &amp; Native 2FA</h2><p>You sign into <code>secure.chase.com</code> natively in your own browser. When <strong>TWiN's Bridge</strong> is installed, Chase sessions hydrate silently with a <strong>20s cold-wake</strong>, <strong>SSE health check</strong>, and multi-profile routing—with <strong>strict no-CDP fallback</strong> so Chrome debugging prompts never fire. Passwords are never collected in AI chat and 2FA/bot checks are never bypassed.</p></div>
   <div class="card"><h2>Rule 16 Local-Only Default &amp; Opt-In Intranet Sharing</h2><p>Studio runs canonically at <code>https://roshi.chase.local/</code> in <code>local_only</code> mode by default. Opt-in Intranet sharing adds Bearer auth + HttpOnly cookie pairing, a <strong>100% offline QR code</strong>, port-free single-label mDNS (<code>&lt;machine&gt;-roshi-chase.local</code>) with mDNS/IP toggle, LAN <code>/trust</code> CA bootstrap, unknown-host <code>404</code>, and open-port fallback.</p></div>
   <div class="card"><h2>CLI-Lockable Policy &amp; OS-Native Storage</h2><p>Lock account ignore lists, masking (<code>••••1234</code>), and redaction rules with <code>roshi-chase-cli policy lock</code>. All local data lives strictly outside source repositories under <code>TWiN/Roshi-MCP/chase/</code>.</p></div>
 </div>
 <footer>
-  Roshi's Chase Bank MCP v0.1.0 · Canonical URL: <code>https://roshi.chase.local/</code> ·
+  Roshi's Chase Bank MCP v0.1.1 · Canonical URL: <code>https://roshi.chase.local/</code> ·
   <a href="https://github.com/RIAEvangelist/roshi-chase-mcp" target="_blank" rel="noopener">GitHub Repository</a> · Local-First MIT Software
 </footer>
 </body>

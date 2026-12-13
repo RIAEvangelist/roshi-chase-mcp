@@ -1,0 +1,64 @@
+name: Publish to Official MCP Registry
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "server.json"
+      - ".github/workflows/publish-mcp-registry.yml"
+    tags:
+      - "v*"
+  release:
+    types: [published]
+  workflow_dispatch:
+
+jobs:
+  publish-registry:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Wait for PyPI package version to be live
+        run: |
+          python3 - <<'PY'
+          import json, sys, time, urllib.request
+          data = json.load(open("server.json", encoding="utf-8"))
+          pkgs = [p for p in data.get("packages", []) if p.get("registryType") == "pypi"]
+          if not pkgs:
+              sys.exit(0)
+          pkg = pkgs[0]["identifier"]
+          ver = pkgs[0]["version"]
+          url = f"https://pypi.org/pypi/{pkg}/{ver}/json"
+          for attempt in range(1, 25):
+              try:
+                  with urllib.request.urlopen(url, timeout=10) as r:
+                      if r.status == 200:
+                          print(f"PyPI confirmed {pkg}=={ver} live.")
+                          sys.exit(0)
+              except Exception as e:
+                  print(f"Attempt {attempt}/24 waiting for {pkg}=={ver} on PyPI: {e}")
+              time.sleep(5)
+          print(f"Timed out waiting for {pkg}=={ver} on PyPI", file=sys.stderr)
+          sys.exit(1)
+          PY
+
+      - name: Download latest mcp-publisher
+        run: |
+          set -euo pipefail
+          curl --fail --location --silent --show-error \
+            "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_linux_amd64.tar.gz" \
+            -o mcp-publisher.tar.gz
+          tar -xzf mcp-publisher.tar.gz mcp-publisher
+          chmod +x ./mcp-publisher
+          ./mcp-publisher --version
+
+      - name: Authenticate via GitHub OIDC
+        run: ./mcp-publisher login github-oidc
+
+      - name: Publish server.json to Official MCP Registry
+        run: ./mcp-publisher publish
