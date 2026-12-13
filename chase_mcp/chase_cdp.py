@@ -1222,7 +1222,11 @@ def connect_chase_browser(
 
     # Primary path: TWiN's Bridge MV3 extension
     try:
-        from .twin_bridge_client import TwinBridgeClient, ensure_twin_bridge_session
+        from .twin_bridge_client import (
+            TwinBridgeClient,
+            TwinBridgeInstalledButUnavailableError,
+            ensure_twin_bridge_session,
+        )
 
         tb_sess = ensure_twin_bridge_session(
             CHASE_HOME_URL,
@@ -1231,12 +1235,13 @@ def connect_chase_browser(
             account_hint=ahint,
             mcp_id="roshi-chase-mcp",
             wake_if_closed=True,
+            raise_if_installed=True,
         )
         if tb_sess is not None:
             tb_client = TwinBridgeClient(
                 mcp_id="roshi-chase-mcp",
                 session_id=str(tb_sess.get("session_id") or ""),
-                browser_id=str(tb_sess.get("browser_id") or bid),
+                browser_id=str(tb_sess.get("browser") or tb_sess.get("browser_id") or bid),
                 profile_directory=str(tb_sess.get("profile_directory") or pdir or ""),
                 account_hint=ahint or "",
             )
@@ -1282,7 +1287,7 @@ def connect_chase_browser(
                 }
             finally:
                 clear_agent_tab_indicator(tb_page)
-    except PolicyViolationError:
+    except (PolicyViolationError, TwinBridgeInstalledButUnavailableError):
         raise
     except Exception:
         pass
@@ -1389,7 +1394,11 @@ def _sync_single_profile(
 
     # Primary path: TWiN's Bridge MV3 extension
     try:
-        from .twin_bridge_client import TwinBridgeClient, ensure_twin_bridge_session
+        from .twin_bridge_client import (
+            TwinBridgeClient,
+            TwinBridgeInstalledButUnavailableError,
+            ensure_twin_bridge_session,
+        )
 
         if emit:
             emit("connecting", f"Connecting to Chrome via TWiN's Bridge ({target['label']})…", None)
@@ -1400,12 +1409,13 @@ def _sync_single_profile(
             account_hint=ahint,
             mcp_id="roshi-chase-mcp",
             wake_if_closed=True,
+            raise_if_installed=True,
         )
         if tb_sess is not None:
             tb_client = TwinBridgeClient(
                 mcp_id="roshi-chase-mcp",
                 session_id=str(tb_sess.get("session_id") or ""),
-                browser_id=str(tb_sess.get("browser_id") or bid),
+                browser_id=str(tb_sess.get("browser") or tb_sess.get("browser_id") or bid),
                 profile_directory=str(tb_sess.get("profile_directory") or pdir or ""),
                 account_hint=ahint or "",
             )
@@ -1476,6 +1486,9 @@ def _sync_single_profile(
             }
     except PolicyViolationError:
         vault.finish_sync_run(run_id, status="blocked_read_only", details={"profile_id": pid, "transport": "twin_bridge"})
+        raise
+    except TwinBridgeInstalledButUnavailableError as exc:
+        vault.finish_sync_run(run_id, status="failed", details={"profile_id": pid, "transport": "twin_bridge", "error": str(exc)})
         raise
     except Exception as exc:
         if emit:
