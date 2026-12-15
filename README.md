@@ -29,6 +29,19 @@
   <img src="https://img.shields.io/badge/license-MIT-d4a853?style=flat-square" alt="MIT License" />
 </p>
 
+<p align="center">
+  <strong>Available On:</strong>
+  <a href="https://pypi.org/project/roshi-chase-mcp/">PyPI</a> ·
+  <a href="https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.RIAEvangelist/roshi-chase-mcp">Official MCP Registry</a> ·
+  <a href="https://glama.ai/mcp/servers/RIAEvangelist/roshi-chase-mcp"><strong>Glama Directory</strong></a>
+</p>
+
+<p align="center">
+  <a href="https://glama.ai/mcp/servers/RIAEvangelist/roshi-chase-mcp">
+    <img width="380" height="200" src="https://glama.ai/mcp/servers/RIAEvangelist/roshi-chase-mcp/badge" alt="Roshi's Chase Bank MCP on Glama" />
+  </a>
+</p>
+
 > **Local-First Notice:** `roshi-chase-mcp` is designed to be **installed and run 100% locally on your own machine, device, or private server** — never a cloud SaaS. Your Chase statements, Zelle records, cleared check images, SQLite FTS5 vault, and session state stay strictly on hardware you control (`local_only` by default; optional authenticated Intranet/LAN hosting is opt-in only).
 
 ---
