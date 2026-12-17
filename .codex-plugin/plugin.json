@@ -1,12 +1,14 @@
 {
   "name": "roshi-chase-mcp",
   "displayName": "Roshi's Chase Bank MCP",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "100% local, strictly read-only Chase Bank archive, Zelle activity & receipts, official PDF statements, cleared check images, offline CSV/QFX importer, SQLite FTS5 search & SHA-256 export bundles.",
   "mcpServers": {
     "roshi-chase-mcp": {
       "command": "python",
-      "args": ["bootstrap_mcp.py"]
+      "args": [
+        "bootstrap_mcp.py"
+      ]
     }
   }
 }

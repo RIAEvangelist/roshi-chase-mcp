@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-__version__ = "0.1.2"
+__version__ = "0.1.3"
 SERVICE_ID = "roshi-chase-mcp"
 SERVICE_NAME = "Roshi's Chase Bank MCP"
 CANONICAL_HOSTNAME = "roshi.chase.local"

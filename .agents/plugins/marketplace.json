@@ -1,7 +1,7 @@
 {
   "name": "roshi-chase-mcp",
   "displayName": "Roshi's Chase Bank MCP",
-  "version": "0.1.0",
+  "version": "0.1.3",
   "description": "100% local, strictly read-only Chase Bank archive, Zelle activity, PDF statements, check images, FTS5 search & SHA-256 export bundles.",
   "repository": "https://github.com/RIAEvangelist/roshi-chase-mcp",
   "homepage": "https://riaevangelist.github.io/roshi-chase-mcp/"
