@@ -1,6 +1,6 @@
 {
   "name": "roshi-chase-mcp",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Roshi's Chase Bank MCP — 100% local, strictly read-only Chase Bank archive, Zelle receipts, official PDF statements, check images, FTS5 search & SHA-256 export bundles.",
   "author": {
     "name": "RIAEvangelist (Roshi)",
