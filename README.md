@@ -137,3 +137,27 @@ All user state, SQLite FTS5 databases, archived PDFs, cleared checks, and export
 - **Linux**: `${XDG_DATA_HOME:-~/.local/share}/TWiN/Roshi-MCP/chase/`
 
 Registers automatically on-demand (`auto_start=False`) with `roshi-server-manager-mcp` at **https://roshi.chase.local/** and integrates cleanly with `roshi-environment-mcp`, `roshi-model-manager-mcp`, `roshi-agent-board-mcp`, and `roshi-speech-mcp`.
+
+---
+
+## Accessibility & Internationalization (WAI-ARIA 1.2 + 10 Locales)
+
+The documentation site and local status/intranet UI ([`site/app.js`](site/app.js), [`chase_mcp/dashboard.py`](chase_mcp/dashboard.py), [`chase_mcp/hosting.py`](chase_mcp/hosting.py), [`chase_mcp/lan_share.py`](chase_mcp/lan_share.py)) provide accessible, localized interfaces:
+
+- **WAI-ARIA 1.2 & Keyboard Ergonomics:** Semantic landmarks, skip-to-content navigation, accessible labels/status announcements, responsive mobile layouts, and keyboard focus management.
+- **10 Languages with RTL Support (`Intl.Locale`):** Browser auto-detection and switcher support for `en`, `es`, `zh-Hans`, `hi`, `ar` (RTL `dir="rtl"`), `pt`, `fr`, `ja`, `ko`, `de`.
+
+---
+
+## The Wizard Nexus & Roshi Ecosystem
+
+**Roshi's Chase Bank MCP** (`v0.1.3`) is built by **RIAEvangelist (Roshi)** as part of **The Wizard Nexus (TWiN)** strictly read-only local-first financial forensics and litigation transparency ecosystem:
+
+- **The Wizard Nexus:** [https://thewizardnexus.com/](https://thewizardnexus.com/) | **Technology & Architecture:** [https://thewizardnexus.com/technology.html](https://thewizardnexus.com/technology.html)
+- **Roshi MCP Environment & Storefront:** [https://roshi.thewizardnexus.com/](https://roshi.thewizardnexus.com/)
+- **Companion TWiN Platforms:** **Redress** ([https://redress.thewizardnexus.com/](https://redress.thewizardnexus.com/)) | **Sentinel** ([https://sentinel.thewizardnexus.com/](https://sentinel.thewizardnexus.com/)) | **PreCrisis** ([https://precrisis.ai/](https://precrisis.ai/))
+- **Documentation Site:** [https://riaevangelist.github.io/roshi-chase-mcp/](https://riaevangelist.github.io/roshi-chase-mcp/)
+
+## License
+
+MIT License. See [LICENSE](LICENSE). Commercial storefront and ecosystem information: [https://roshi.thewizardnexus.com/](https://roshi.thewizardnexus.com/).
