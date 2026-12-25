@@ -38,6 +38,7 @@ from .desktop_app import (
     mark_app_install_state,
     open_dashboard_window,
 )
+from .forensics import analyze_financial_forensics, export_forensic_dossier, verify_vault_integrity
 from .hosting import (
     authorize_request,
     disable_intranet,
@@ -224,15 +225,18 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   .is-fullscreen .exit-fs-btn { display: inline-flex; }
   .modal-backdrop { position: fixed; inset: 0; background: rgba(8,16,28,0.75); display: none; align-items: center; justify-content: center; z-index: 9000; }
   .modal-backdrop.show { display: flex; }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
   @media (max-width: 820px) {
-    html, body { height: auto; overflow-y: auto; overflow-x: hidden; }
-    .app-shell { height: auto; min-height: 100dvh; }
-    .topbar { height: auto; flex-wrap: wrap; padding: 10px 12px; }
-    .toolbar { flex-wrap: wrap; max-inline-size: 100%; }
+    html, body { height: auto; min-height: 100%; overflow-y: auto; overflow-x: hidden; }
+    .app-shell { width: 100%; height: auto; min-height: 100dvh; }
+    .topbar { height: auto; flex-wrap: wrap; padding: 10px 12px; gap: 8px; }
+    .toolbar { flex-wrap: wrap; width: 100%; max-inline-size: 100%; }
+    .toolbar select { max-width: 100%; flex: 1 1 140px; }
     .workspace { flex-direction: column; overflow: visible; }
     .splitter { display: none !important; }
     .rail.left, .rail.right { width: 100% !important; max-inline-size: 100%; border: none; border-bottom: 1px solid var(--border-soft); overflow: visible; }
     .main-pane, .main-scroll { overflow: visible; padding: 12px; max-inline-size: 100%; }
+    table { display: block; overflow-x: auto; max-width: 100%; }
   }
 </style>
 </head>
@@ -268,6 +272,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
         <button class="nav-item" data-tab="transactions"><span>Transactions &amp; Search</span><span class="badge" id="navTxCount">0</span></button>
         <button class="nav-item" data-tab="zelle"><span>Zelle Activity</span><span class="badge zelle" id="navZelleCount">0</span></button>
         <button class="nav-item" data-tab="documents"><span>Statements &amp; Checks</span><span class="badge statement" id="navDocCount">0</span></button>
+        <button class="nav-item" data-tab="forensics"><span>Pre-Lockout Forensics</span><span class="badge warn" id="navForensicsCount">0</span></button>
         <button class="nav-item" data-tab="io"><span>Import &amp; Export Bundles</span></button>
         <button class="nav-item" data-tab="setup"><span>Accounts, Chrome &amp; Hosting</span><span class="badge" id="navProfCount">1</span></button>
 
@@ -278,6 +283,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     <div class="splitter" id="leftSplitter" title="Drag to resize · Double-click to reset"></div>
 
     <main class="main-pane" id="main-content" tabindex="-1">
+      <div id="a11yStatus" class="sr-only" role="status" aria-live="polite"></div>
       <div class="live-banner" id="liveBanner" role="status" aria-live="polite"></div>
       <div class="main-scroll" id="mainContent"></div>
     </main>
@@ -629,6 +635,14 @@ async function loadTabData() {
     const dc = await api("/api/v1/documents?" + qs.toString());
     STATE.documents = dc.documents || [];
   }
+  if (STATE.tab === "forensics" || STATE.tab === "overview") {
+    STATE.forensics = await api("/api/v1/forensics/summary?" + qs.toString());
+    const navFc = document.getElementById("navForensicsCount");
+    if (navFc && STATE.forensics?.summary) {
+      const fCount = (STATE.forensics.summary.rapid_drain_flags || 0) + (STATE.forensics.summary.missing_check_images_count || 0) + (STATE.forensics.summary.statement_gap_months_total || 0);
+      navFc.textContent = String(fCount);
+    }
+  }
   renderMain();
 }
 
@@ -749,12 +763,61 @@ function renderMain() {
     return;
   }
 
+  if (STATE.tab === "forensics") {
+    const fr = STATE.forensics || {};
+    const fs = fr.summary || {};
+    const drains = fr.rapid_drains || [];
+    const missChecks = fr.missing_check_images || [];
+    const stmtGaps = fr.statement_gaps || [];
+    const checklist = fr.pre_lockout_checklist || [];
+    el.innerHTML = `
+      <div class="grid-kpi">
+        <div class="card"><h3>Rapid Drains</h3><div class="kpi-val">${fs.rapid_drain_flags ?? 0}</div><div class="kpi-sub">Flags >= $${esc(fr.scope?.large_tx_threshold_usd ?? 500)} or >=35% drop</div></div>
+        <div class="card"><h3>Missing Checks</h3><div class="kpi-val">${fs.missing_check_images_count ?? 0}</div><div class="kpi-sub">Check rows without check images</div></div>
+        <div class="card"><h3>Statement Gaps</h3><div class="kpi-val">${fs.statement_gap_months_total ?? 0}</div><div class="kpi-sub">Ledger months without PDF statements</div></div>
+        <div class="card"><h3>SHA-256 Chain</h3><div class="kpi-val">${fs.chain_valid === false ? "ALERT" : "VALID"}</div><div class="kpi-sub">${fr.integrity?.verified_count ?? 0}/${fr.integrity?.total_documents ?? 0} files verified</div></div>
+      </div>
+      <div class="card" style="margin-bottom:14px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+          <h3 style="margin:0;">Pre-Lockout Preservation Checklist</h3>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button onclick="runIntegrityVerify()">Verify SHA-256 Integrity</button>
+            <button class="gold" onclick="runForensicDossierExport()">Export Forensic Dossier</button>
+          </div>
+        </div>
+        ${checklist.map(c => `<div style="padding:5px 0;border-bottom:1px solid rgba(148,163,184,0.08);"><span class="pill ${c.ok?'ok':'warn'}">${c.ok?'OK':'ACTION NEEDED'}</span> <strong>${esc(c.label)}</strong> <span class="kpi-sub">${esc(c.detail)}</span></div>`).join("")}
+        <div id="forensicsMsg" class="kpi-sub" style="margin-top:8px;"></div>
+      </div>
+      <div class="card" style="margin-bottom:14px;">
+        <h3>Flagged Rapid Drains &amp; Large Outflows (${drains.length})</h3>
+        <table>
+          <thead><tr><th>Date</th><th>Account</th><th>Type</th><th>Description</th><th>Flags</th><th style="text-align:right;">Amount</th></tr></thead>
+          <tbody>
+            ${drains.length ? drains.slice(0, 50).map(r => `<tr><td class="mono">${esc(r.posting_date)}</td><td class="mono">${esc(r.account_key)}</td><td><span class="badge">${esc(r.tx_type)}</span></td><td>${esc((r.description||"").slice(0,65))}</td><td class="mono">${esc((r.reasons||[]).join(", "))}</td><td style="text-align:right;">${fmtMoney(r.amount)}</td></tr>`).join("") : `<tr><td colspan="6" class="kpi-sub">No rapid drains flagged for this filter.</td></tr>`}
+          </tbody>
+        </table>
+      </div>
+      <div class="card">
+        <h3>Missing Check Images (${missChecks.length}) &amp; Statement Month Gaps (${stmtGaps.length})</h3>
+        <table>
+          <thead><tr><th>Account</th><th>Issue Type</th><th>Period / Check #</th><th>Detail</th></tr></thead>
+          <tbody>
+            ${(missChecks.length || stmtGaps.length) ? [
+              ...missChecks.map(c => `<tr><td class="mono">${esc(c.account_key)}</td><td><span class="badge check">missing_check_img</span></td><td class="mono">#${esc(c.check_number)} (${esc(c.posting_date)})</td><td>${esc(c.description || "")} (${fmtMoney(c.amount)})</td></tr>`),
+              ...stmtGaps.map(g => `<tr><td class="mono">${esc(g.account_key)}</td><td><span class="badge statement">missing_pdf_months</span></td><td class="mono">${esc(g.ledger_start)} -> ${esc(g.ledger_end)}</td><td class="mono">${esc((g.missing_statement_months||[]).join(", "))}</td></tr>`)
+            ].join("") : `<tr><td colspan="4" class="kpi-sub">No missing check images or statement month gaps detected.</td></tr>`}
+          </tbody>
+        </table>
+      </div>`;
+    return;
+  }
+
   if (STATE.tab === "io") {
     el.innerHTML = `
       <div class="card" style="margin-bottom:14px;">
-        <h3>Drag &amp; Drop Chase Files (CSV, QFX/OFX, PDF Statements, Check Scans)</h3>
+        <h3>Drag &amp; Drop Multi-Bank Files (Chase, BofA, Wells Fargo, Citi, Capital One, Venmo CSV/QFX/OFX, PDFs, Check Scans)</h3>
         <div class="dropzone" id="dropZone" onclick="document.getElementById('filePicker').click()">
-          <div style="font-size:15px;font-weight:700;color:var(--gold);">Drop Chase CSV, QFX, PDF Statements, or Check Images Here</div>
+          <div style="font-size:15px;font-weight:700;color:var(--gold);">Drop Multi-Bank CSV, QFX/OFX, PDF Statements, or Check Images Here</div>
           <div class="kpi-sub" style="margin-top:4px;">Or click to browse files · Imports straight into profile: <strong>${esc(STATE.profileFilter || "default")}</strong></div>
           <input type="file" id="filePicker" multiple accept=".csv,.qfx,.ofx,.pdf,.png,.jpg,.jpeg,.webp" style="display:none;" />
         </div>
@@ -992,6 +1055,35 @@ window.removeProfile = async (pid) => {
   await refreshAll();
 };
 
+window.runForensicDossierExport = async () => {
+  const res = await api("/api/v1/forensics/export", {
+    method: "POST",
+    body: JSON.stringify({
+      scope_label: "forensic_dossier",
+      profile_label: STATE.profileFilter,
+      account_key: STATE.accountFilter,
+      start_date: STATE.startDate,
+      end_date: STATE.endDate
+    })
+  });
+  const msg = res.error ? ("Error: " + res.error) : ("Forensic dossier exported: " + res.forensic_report_path);
+  const el = document.getElementById("forensicsMsg");
+  if (el) el.textContent = msg;
+  const st = document.getElementById("a11yStatus");
+  if (st) st.textContent = msg;
+  inspectItem("Forensic Dossier Exported", res);
+};
+window.runIntegrityVerify = async () => {
+  const res = await api("/api/v1/forensics/verify");
+  const msg = res.chain_valid
+    ? ("SHA-256 Chain VALID: " + res.verified_count + "/" + res.total_documents + " archived files verified.")
+    : ("Integrity ALERT: missing=" + (res.missing_files||[]).length + ", mismatched=" + (res.mismatched_hashes||[]).length);
+  const el = document.getElementById("forensicsMsg");
+  if (el) el.textContent = msg;
+  const st = document.getElementById("a11yStatus");
+  if (st) st.textContent = msg;
+  inspectItem("SHA-256 Chain-of-Custody Audit", res);
+};
 window.runOfflineImport = async () => {
   const p = document.getElementById("impPath").value.trim();
   if (!p) return;
@@ -1324,6 +1416,25 @@ def _make_handler(vault: ChaseVault, port: int):
                         group_by=q("group_by", "month"),
                     ),
                 )
+            if path == "/api/v1/forensics/summary":
+                thresh_raw = q("large_tx_threshold", "500") or "500"
+                try:
+                    thresh = float(thresh_raw)
+                except ValueError:
+                    thresh = 500.0
+                return self._send_json(
+                    200,
+                    analyze_financial_forensics(
+                        vault,
+                        profile_label=q("profile_label"),
+                        account_key=q("account_key"),
+                        start_date=q("start_date"),
+                        end_date=q("end_date"),
+                        large_tx_threshold=thresh,
+                    ),
+                )
+            if path == "/api/v1/forensics/verify":
+                return self._send_json(200, verify_vault_integrity(vault, check_disk_files=True))
             if path == "/api/v1/policy":
                 return self._send_json(200, load_policy(vault.config_dir).to_dict())
             if path == "/api/v1/hosting":
@@ -1429,6 +1540,21 @@ def _make_handler(vault: ChaseVault, port: int):
                     query=str(body.get("query") or ""),
                     counterparty=str(body.get("counterparty") or ""),
                     tx_type=str(body.get("tx_type") or ""),
+                )
+                return self._send_json(200, res)
+            if path == "/api/v1/forensics/export":
+                try:
+                    thresh = float(body.get("large_tx_threshold") or 500.0)
+                except (TypeError, ValueError):
+                    thresh = 500.0
+                res = export_forensic_dossier(
+                    vault,
+                    scope_label=str(body.get("scope_label") or "forensic_dossier"),
+                    profile_label=str(body.get("profile_label") or ""),
+                    account_key=str(body.get("account_key") or ""),
+                    start_date=str(body.get("start_date") or ""),
+                    end_date=str(body.get("end_date") or ""),
+                    large_tx_threshold=thresh,
                 )
                 return self._send_json(200, res)
             if path == "/api/v1/auth/browser":

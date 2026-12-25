@@ -16,6 +16,7 @@ from .chase_cdp import connect_chase_browser, sync_chase_live
 from .connectors import list_connectors
 from .dashboard import ensure_dashboard_running, serve_dashboard
 from .desktop_app import open_dashboard_window
+from .forensics import analyze_financial_forensics, export_forensic_dossier, verify_vault_integrity
 from .hosting import disable_intranet, enable_intranet, get_hosting_status, rotate_token
 from .importers import import_path
 from .live_browser import discover_system_browsers
@@ -120,6 +121,24 @@ def build_parser() -> argparse.ArgumentParser:
     c_exp.add_argument("--query", default="")
     c_exp.add_argument("--tx-type", default="")
     c_exp.add_argument("--output-dir", default="")
+
+    c_for = sub.add_parser("forensics", help="Run pre-lockout financial forensics, SHA-256 verification, or export court dossier")
+    fsub = c_for.add_subparsers(dest="forensics_cmd", required=True)
+    f_ana = fsub.add_parser("analyze", help="Analyze rapid drains, Zelle/transfer outflows, missing check images, and statement gaps")
+    f_ana.add_argument("--profile", default="")
+    f_ana.add_argument("--account-key", default="")
+    f_ana.add_argument("--start-date", default="")
+    f_ana.add_argument("--end-date", default="")
+    f_ana.add_argument("--threshold", type=float, default=500.0)
+    fsub.add_parser("verify", help="Verify SHA-256 custody integrity for all vaulted files on disk")
+    f_exp = fsub.add_parser("export", help="Export SHA-256-sealed FORENSIC_REPORT.md + FORENSIC_FINDINGS.json dossier")
+    f_exp.add_argument("--label", default="forensic_dossier")
+    f_exp.add_argument("--profile", default="")
+    f_exp.add_argument("--account-key", default="")
+    f_exp.add_argument("--start-date", default="")
+    f_exp.add_argument("--end-date", default="")
+    f_exp.add_argument("--threshold", type=float, default=500.0)
+    f_exp.add_argument("--output-dir", default="")
 
     c_pol = sub.add_parser("policy", help="Inspect or lock/unlock Chase privacy policy")
     c_pol.add_argument("action", choices=["status", "lock", "unlock"])
@@ -269,6 +288,33 @@ def main(argv: list[str] | None = None) -> int:
                 output_dir=args.output_dir or None,
             )
         )
+    if args.cmd == "forensics":
+        if args.forensics_cmd == "analyze":
+            return _print(
+                analyze_financial_forensics(
+                    v,
+                    profile_label=args.profile,
+                    account_key=args.account_key,
+                    start_date=args.start_date,
+                    end_date=args.end_date,
+                    large_tx_threshold=args.threshold,
+                )
+            )
+        if args.forensics_cmd == "verify":
+            return _print(verify_vault_integrity(v, check_disk_files=True))
+        if args.forensics_cmd == "export":
+            return _print(
+                export_forensic_dossier(
+                    v,
+                    scope_label=args.label,
+                    profile_label=args.profile,
+                    account_key=args.account_key,
+                    start_date=args.start_date,
+                    end_date=args.end_date,
+                    large_tx_threshold=args.threshold,
+                    output_dir=args.output_dir or None,
+                )
+            )
     if args.cmd == "policy":
         pol = load_policy(v.config_dir)
         if args.action == "lock":

@@ -21,6 +21,7 @@ from .chase_cdp import VALID_SYNC_SCOPES, connect_chase_browser, get_sync_job_ma
 from .connectors import list_connectors
 from .dashboard import ensure_dashboard_running
 from .desktop_app import open_dashboard_window
+from .forensics import analyze_financial_forensics, export_forensic_dossier, verify_vault_integrity
 from .hosting import disable_intranet, enable_intranet, get_hosting_status, rotate_token
 from .importers import import_path
 from .live_browser import discover_system_browsers
@@ -364,6 +365,60 @@ def export_chase_archive(
             query=query,
             counterparty=counterparty,
             tx_type=tx_type,
+            include_documents=include_documents,
+            output_dir=output_dir or None,
+        )
+    )
+
+
+@mcp.tool()
+def analyze_account_forensics(
+    profile: str = "",
+    account_key: str = "",
+    start_date: str = "",
+    end_date: str = "",
+    large_tx_threshold: float = 500.0,
+) -> str:
+    """Analyze vaulted multi-bank ledgers for rapid drains, balance drops, Zelle/transfer concentration, missing check images, statement gaps, and SHA-256 chain integrity."""
+    return _j(
+        analyze_financial_forensics(
+            _vault(),
+            profile_label=profile,
+            account_key=account_key,
+            start_date=start_date,
+            end_date=end_date,
+            large_tx_threshold=large_tx_threshold,
+        )
+    )
+
+
+@mcp.tool()
+def verify_chain_of_custody(check_disk_files: bool = True) -> str:
+    """Verify that every policy-allowed vaulted PDF statement, check image, Zelle receipt, and import file exists on disk with its recorded SHA-256 digest intact."""
+    return _j(verify_vault_integrity(_vault(), check_disk_files=check_disk_files))
+
+
+@mcp.tool()
+def export_forensic_dossier_bundle(
+    scope_label: str = "forensic_dossier",
+    profile: str = "",
+    account_key: str = "",
+    start_date: str = "",
+    end_date: str = "",
+    large_tx_threshold: float = 500.0,
+    include_documents: bool = True,
+    output_dir: str = "",
+) -> str:
+    """Export a court-ready, SHA-256-sealed archive bundle with FORENSIC_REPORT.md, FORENSIC_FINDINGS.json, SUMMARY.md, CSV/JSON ledgers, and MANIFEST_SHA256.json."""
+    return _j(
+        export_forensic_dossier(
+            _vault(),
+            scope_label=scope_label,
+            profile_label=profile,
+            account_key=account_key,
+            start_date=start_date,
+            end_date=end_date,
+            large_tx_threshold=large_tx_threshold,
             include_documents=include_documents,
             output_dir=output_dir or None,
         )
