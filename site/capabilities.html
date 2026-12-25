@@ -1,45 +1,35 @@
 ﻿<!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>Capabilities — Roshi's Chase Bank MCP</title>
-<link rel="icon" href="assets/logo.png" />
-<style>
-  :root { --bg:#08101c; --panel:#0d1728; --gold:#d4a853; --cyan:#38bdf8; --text:#e8eef7; --muted:#93a4bd; }
-  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.6 system-ui,-apple-system,Segoe UI,sans-serif; }
-  nav { display:flex; align-items:center; justify-content:space-between; padding:14px 24px; background:#091323; border-bottom:1px solid rgba(212,168,83,0.22); }
-  nav a { color:var(--text); text-decoration:none; margin-left:18px; font-weight:600; font-size:14px; }
-  nav a:hover, nav a.active { color:var(--gold); }
-  .wrap { max-width:960px; margin:0 auto; padding:28px 20px 60px; }
-  .card { background:var(--panel); border:1px solid rgba(148,163,184,0.18); border-radius:12px; padding:18px; margin-bottom:16px; }
-  h1, h2 { color:var(--gold); }
-  code { color:#bae6fd; background:rgba(56,189,248,0.1); padding:0.1em 0.38em; border-radius:6px; font-size:0.9em; }
-  footer { border-top:1px solid rgba(212,168,83,0.2); padding:20px; text-align:center; color:var(--muted); font-size:14px; }
-  footer a { color:var(--cyan); text-decoration:none; }
-</style>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Capabilities — Roshi's Chase Bank MCP</title>
+  <link rel="icon" href="assets/logo.png" />
+  <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-<nav>
-  <strong style="color:var(--gold);">Roshi's Chase Bank MCP <small style="color:var(--muted);font-weight:500;">v0.1.1</small></strong>
-  <div>
-    <a href="index.html">Home</a>
-    <a class="active" href="capabilities.html">Capabilities</a>
-    <a href="setup.html">Setup &amp; CLI</a>
-    <a href="security.html">Read-Only Security</a>
-    <a href="https://github.com/RIAEvangelist/roshi-chase-mcp" target="_blank" rel="noopener">GitHub ↗</a>
-  </div>
-</nav>
-<div class="wrap">
-  <h1>Capabilities &amp; Local Vault (v0.1.1)</h1>
-  <div class="card"><h2>Multi-Account Chase Profiles</h2><p>Manage separate Personal, Business, or Joint Chase logins with <code>list_chase_profiles</code>, <code>add_chase_profile</code>, <code>remove_chase_profile</code>, and <code>set_default_chase_profile</code> — keeping every account, transaction, Zelle record, and export cleanly scoped inside one local read-only vault.</p></div>
-  <div class="card"><h2>TWiN's Bridge &amp; Shadow-DOM Non-Freezing Sync</h2><p>Passively captures Chase accounts, balances, transactions, Zelle history &amp; confirmation numbers, official monthly PDF statements, cleared check images, and tax documents across Chase's Shadow-DOM components — prioritizing <strong>TWiN's Bridge</strong> zero-prompt hydration (20s cold-wake, SSE health check, multi-profile routing, strict no-CDP fallback when Bridge is installed) and Playwright sync-loop pumping with live progress telemetry (<code>get_sync_progress</code>) inside <code>https://roshi.chase.local/</code>.</p></div>
-  <div class="card"><h2>Drag-and-Drop &amp; Offline Multi-Format Importer</h2><p>Drop files right into the <code>https://roshi.chase.local/</code> Studio or call <code>import_chase_files</code> to ingest Chase Checking/Savings CSVs, Credit Card CSVs, Quicken QFX/OFX statements, PDF statements, check scans, and Zelle receipts with deterministic SHA-256 deduplication and full-text SQLite FTS5 indexing.</p></div>
-  <div class="card"><h2>SHA-256 Export &amp; Payment-Proof Bundles</h2><p>Generates self-contained archive folders with <code>SUMMARY.md</code>, <code>transactions.csv/json</code>, <code>zelle_activity.csv/json</code>, copied PDFs/checks/receipts, and <code>MANIFEST_SHA256.json</code>.</p></div>
-</div>
-<footer>
-  Roshi's Chase Bank MCP v0.1.1 · Canonical URL: <code>https://roshi.chase.local/</code> ·
-  <a href="https://github.com/RIAEvangelist/roshi-chase-mcp" target="_blank" rel="noopener">GitHub Repository</a> · Local-First MIT Software
-</footer>
+  <a class="skip-link" href="#main-content" data-i18n="skip_to_content">Skip to main content</a>
+  <nav aria-label="Primary">
+    <strong style="color:var(--gold);">Roshi's Chase Bank MCP <small style="color:var(--muted);font-weight:500;">v0.1.1</small></strong>
+    <div class="links">
+      <a href="index.html" data-i18n="nav_home">Home</a>
+      <a class="active" aria-current="page" href="capabilities.html" data-i18n="nav_capabilities">Capabilities</a>
+      <a href="setup.html" data-i18n="nav_setup">Setup &amp; CLI</a>
+      <a href="security.html" data-i18n="nav_security">Read-Only Security</a>
+      <a href="https://github.com/RIAEvangelist/roshi-chase-mcp" target="_blank" rel="noopener" data-i18n="nav_github">GitHub ↗</a>
+    </div>
+  </nav>
+  <main id="main-content" class="wrap wrap-narrow" tabindex="-1">
+    <h1>Capabilities &amp; Local Vault (v0.1.1)</h1>
+    <div class="card"><h2>Multi-Account Chase Profiles</h2><p>Manage separate Personal, Business, or Joint Chase logins with <code>list_chase_profiles</code>, <code>add_chase_profile</code>, <code>remove_chase_profile</code>, and <code>set_default_chase_profile</code> — keeping every account, transaction, Zelle record, and export cleanly scoped inside one local read-only vault.</p></div>
+    <div class="card"><h2>TWiN's Bridge &amp; Shadow-DOM Non-Freezing Sync</h2><p>Passively captures Chase accounts, balances, transactions, Zelle history &amp; confirmation numbers, official monthly PDF statements, cleared check images, and tax documents across Chase's Shadow-DOM components — prioritizing <strong>TWiN's Bridge</strong> zero-prompt hydration (20s cold-wake, SSE health check, multi-profile routing, strict no-CDP fallback when Bridge is installed) and Playwright sync-loop pumping with live progress telemetry (<code>get_sync_progress</code>) inside <code>https://roshi.chase.local/</code>.</p></div>
+    <div class="card"><h2>Drag-and-Drop &amp; Offline Multi-Format Importer</h2><p>Drop files right into the <code>https://roshi.chase.local/</code> Studio or call <code>import_chase_files</code> to ingest Chase Checking/Savings CSVs, Credit Card CSVs, Quicken QFX/OFX statements, PDF statements, check scans, and Zelle receipts with deterministic SHA-256 deduplication and full-text SQLite FTS5 indexing.</p></div>
+    <div class="card"><h2>SHA-256 Export &amp; Payment-Proof Bundles</h2><p>Generates self-contained archive folders with <code>SUMMARY.md</code>, <code>transactions.csv/json</code>, <code>zelle_activity.csv/json</code>, copied PDFs/checks/receipts, and <code>MANIFEST_SHA256.json</code>.</p></div>
+  </main>
+  <footer>
+    Roshi's Chase Bank MCP v0.1.1 · Canonical URL: <code>https://roshi.chase.local/</code> ·
+    <a href="https://github.com/RIAEvangelist/roshi-chase-mcp" target="_blank" rel="noopener">GitHub Repository</a> · Local-First MIT Software
+  </footer>
+  <script src="app.js"></script>
 </body>
 </html>

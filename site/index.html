@@ -1,59 +1,43 @@
 ﻿<!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>Roshi's Chase Bank MCP — Local-First Read-Only Chase Archive</title>
-<link rel="icon" href="assets/logo.png" />
-<style>
-  :root { --bg:#08101c; --panel:#0d1728; --gold:#d4a853; --cyan:#38bdf8; --text:#e8eef7; --muted:#93a4bd; }
-  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.6 system-ui,-apple-system,Segoe UI,sans-serif; }
-  nav { display:flex; align-items:center; justify-content:space-between; padding:14px 24px; background:#091323; border-bottom:1px solid rgba(212,168,83,0.22); }
-  nav a { color:var(--text); text-decoration:none; margin-left:18px; font-weight:600; font-size:14px; }
-  nav a:hover, nav a.active { color:var(--gold); }
-  .wrap { max-width:1040px; margin:0 auto; padding:28px 20px 60px; }
-  .hero img { width:100%; height:auto; border-radius:16px; border:1px solid rgba(212,168,83,0.28); }
-  .notice { margin:20px 0; padding:14px 18px; border-radius:12px; background:rgba(56,189,248,0.1); border:1px solid rgba(56,189,248,0.35); }
-  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:16px; margin-top:20px; }
-  .card { background:var(--panel); border:1px solid rgba(148,163,184,0.18); border-radius:12px; padding:18px; text-decoration:none; color:var(--text); display:block; }
-  .card:hover { border-color:var(--gold); }
-  .card h3 { margin:0 0 6px; color:var(--gold); }
-  code { color:#bae6fd; background:rgba(56,189,248,0.1); padding:0.1em 0.38em; border-radius:6px; font-size:0.9em; }
-  pre { background:#050b14; padding:14px; border-radius:10px; overflow:auto; border:1px solid rgba(148,163,184,0.2); }
-  pre code { background:none; padding:0; }
-  footer { border-top:1px solid rgba(212,168,83,0.2); padding:20px; text-align:center; color:var(--muted); font-size:14px; }
-  footer a { color:var(--cyan); text-decoration:none; }
-</style>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Roshi's Chase Bank MCP — Local-First Read-Only Chase Archive</title>
+  <link rel="icon" href="assets/logo.png" />
+  <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-<nav>
-  <strong style="color:var(--gold);">Roshi's Chase Bank MCP <small style="color:var(--muted);font-weight:500;">v0.1.1</small></strong>
-  <div>
-    <a class="active" href="index.html">Home</a>
-    <a href="capabilities.html">Capabilities</a>
-    <a href="setup.html">Setup &amp; CLI</a>
-    <a href="security.html">Read-Only Security</a>
-    <a href="https://github.com/RIAEvangelist/roshi-chase-mcp" target="_blank" rel="noopener">GitHub ↗</a>
-  </div>
-</nav>
-<div class="wrap">
-  <div class="hero"><img src="assets/roshi-chase-mcp-header.png" alt="Roshi's Chase Bank MCP" /></div>
-  <div class="notice"><strong>100% Local-First Software (v0.1.1):</strong> Installed and run locally on your own hardware (Windows, macOS, or Linux) for Hermes, OpenClaw, Antigravity, Claude Code, Codex, VS Code, and standalone CLI scripts — never a cloud SaaS. Served canonically at <code>https://roshi.chase.local/</code> (<code>local_only</code> by default; opt-in Intranet sharing with 100% offline QR pairing &amp; single-label <code>&lt;machine&gt;-roshi-chase.local</code> mDNS).</div>
-  <div class="grid">
-    <a class="card" href="capabilities.html"><h3>Multi-Profile &amp; Shadow-DOM Sync</h3><p style="color:var(--muted);">Archive Personal &amp; Business Chase profiles, accounts, transactions, Zelle history, official PDF statements, check images, and tax docs with live progress UX &amp; drag-and-drop import.</p></a>
-    <a class="card" href="setup.html"><h3>TWiN's Bridge + 19 MCP Tools</h3><p style="color:var(--muted);">Zero-prompt TWiN's Bridge hydration (20s cold-wake, SSE health check, multi-profile routing, strict no-CDP fallback) plus offline CSV/QFX/OFX/PDF import.</p></a>
-    <a class="card" href="security.html"><h3>Strict Read-Only &amp; Intranet mDNS</h3><p style="color:var(--muted);">Money-movement flows are hard-blocked; exports ship with SHA-256 chain-of-custody; opt-in LAN sharing includes offline QR &amp; <code>/trust</code> CA bootstrap.</p></a>
-  </div>
-  <h2 style="margin-top:28px;color:var(--gold);">Quick Install</h2>
-  <pre><code>git clone https://github.com/RIAEvangelist/roshi-chase-mcp.git
+  <a class="skip-link" href="#main-content" data-i18n="skip_to_content">Skip to main content</a>
+  <nav aria-label="Primary">
+    <strong style="color:var(--gold);">Roshi's Chase Bank MCP <small style="color:var(--muted);font-weight:500;">v0.1.1</small></strong>
+    <div class="links">
+      <a class="active" aria-current="page" href="index.html" data-i18n="nav_home">Home</a>
+      <a href="capabilities.html" data-i18n="nav_capabilities">Capabilities</a>
+      <a href="setup.html" data-i18n="nav_setup">Setup &amp; CLI</a>
+      <a href="security.html" data-i18n="nav_security">Read-Only Security</a>
+      <a href="https://github.com/RIAEvangelist/roshi-chase-mcp" target="_blank" rel="noopener" data-i18n="nav_github">GitHub ↗</a>
+    </div>
+  </nav>
+  <main id="main-content" class="wrap" tabindex="-1">
+    <div class="hero"><img src="assets/roshi-chase-mcp-header.png" alt="Roshi's Chase Bank MCP" /></div>
+    <div class="notice"><strong>100% Local-First Software (v0.1.1):</strong> Installed and run locally on your own hardware (Windows, macOS, or Linux) for Hermes, OpenClaw, Antigravity, Claude Code, Codex, VS Code, and standalone CLI scripts — never a cloud SaaS. Served canonically at <code>https://roshi.chase.local/</code> (<code>local_only</code> by default; opt-in Intranet sharing with 100% offline QR pairing &amp; single-label <code>&lt;machine&gt;-roshi-chase.local</code> mDNS).</div>
+    <div class="grid">
+      <a class="card" href="capabilities.html"><h3>Multi-Profile &amp; Shadow-DOM Sync</h3><p style="color:var(--muted);">Archive Personal &amp; Business Chase profiles, accounts, transactions, Zelle history, official PDF statements, check images, and tax docs with live progress UX &amp; drag-and-drop import.</p></a>
+      <a class="card" href="setup.html"><h3>TWiN's Bridge + 19 MCP Tools</h3><p style="color:var(--muted);">Zero-prompt TWiN's Bridge hydration (20s cold-wake, SSE health check, multi-profile routing, strict no-CDP fallback) plus offline CSV/QFX/OFX/PDF import.</p></a>
+      <a class="card" href="security.html"><h3>Strict Read-Only &amp; Intranet mDNS</h3><p style="color:var(--muted);">Money-movement flows are hard-blocked; exports ship with SHA-256 chain-of-custody; opt-in LAN sharing includes offline QR &amp; <code>/trust</code> CA bootstrap.</p></a>
+    </div>
+    <h2 style="margin-top:28px;color:var(--gold);">Quick Install</h2>
+    <pre><code>git clone https://github.com/RIAEvangelist/roshi-chase-mcp.git
 cd roshi-chase-mcp
 pip install -e .
 roshi-chase-cli doctor</code></pre>
-</div>
-<footer>
-  Roshi's Chase Bank MCP v0.1.1 · Canonical URL: <code>https://roshi.chase.local/</code> ·
-  <a href="https://github.com/RIAEvangelist/roshi-chase-mcp" target="_blank" rel="noopener">GitHub Repository</a> · Local-First MIT Software
-      <span style="display:inline-flex;gap:.45rem;flex-wrap:wrap;">&middot; <a href="https://pypi.org/project/roshi-chase-mcp/" target="_blank" rel="noopener">PyPI</a> &middot; <a href="https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.RIAEvangelist/roshi-chase-mcp" target="_blank" rel="noopener">Official MCP Registry</a> &middot; <a href="https://glama.ai/mcp/servers/@RIAEvangelist/roshi-chase-mcp" target="_blank" rel="noopener">Glama Directory</a></span>
-    </footer>
+  </main>
+  <footer>
+    Roshi's Chase Bank MCP v0.1.1 · Canonical URL: <code>https://roshi.chase.local/</code> ·
+    <a href="https://github.com/RIAEvangelist/roshi-chase-mcp" target="_blank" rel="noopener">GitHub Repository</a> · Local-First MIT Software
+    <span style="display:inline-flex;gap:.45rem;flex-wrap:wrap;">&middot; <a href="https://pypi.org/project/roshi-chase-mcp/" target="_blank" rel="noopener">PyPI</a> &middot; <a href="https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.RIAEvangelist/roshi-chase-mcp" target="_blank" rel="noopener">Official MCP Registry</a> &middot; <a href="https://glama.ai/mcp/servers/@RIAEvangelist/roshi-chase-mcp" target="_blank" rel="noopener">Glama Directory</a></span>
+  </footer>
+  <script src="app.js"></script>
 </body>
 </html>

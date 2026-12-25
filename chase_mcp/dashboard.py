@@ -89,12 +89,25 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     --right-w: 344px;
   }
   * { box-sizing: border-box; }
+  .sr-only {
+    position: absolute; width: 1px; height: 1px; overflow: hidden;
+    clip-path: inset(50%); white-space: nowrap; border: 0; padding: 0; margin: -1px;
+  }
+  .skip-link {
+    position: fixed; inset-block-start: -120px; inset-inline-start: 14px; z-index: 9500;
+    padding: 8px 14px; border-radius: 8px; background: var(--cyan); color: #06101c;
+    font-weight: 700; font-size: 13px; text-decoration: none;
+  }
+  .skip-link:focus, .skip-link:focus-visible { inset-block-start: 14px; }
+  a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focus-visible {
+    outline: 2px solid var(--cyan); outline-offset: 2px;
+  }
   html, body {
     margin: 0; padding: 0; height: 100%; overflow: hidden;
     background: var(--bg); color: var(--text);
     font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   }
-  .app-shell { display: flex; flex-direction: column; height: 100vh; width: 100vw; }
+  .app-shell { display: flex; flex-direction: column; height: 100vh; width: 100%; max-inline-size: 100%; }
   .topbar {
     height: 56px; flex: 0 0 56px; display: flex; align-items: center; justify-content: space-between;
     padding: 0 14px; background: linear-gradient(90deg, #091323, #0d1a30);
@@ -211,9 +224,20 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   .is-fullscreen .exit-fs-btn { display: inline-flex; }
   .modal-backdrop { position: fixed; inset: 0; background: rgba(8,16,28,0.75); display: none; align-items: center; justify-content: center; z-index: 9000; }
   .modal-backdrop.show { display: flex; }
+  @media (max-width: 820px) {
+    html, body { height: auto; overflow-y: auto; overflow-x: hidden; }
+    .app-shell { height: auto; min-height: 100dvh; }
+    .topbar { height: auto; flex-wrap: wrap; padding: 10px 12px; }
+    .toolbar { flex-wrap: wrap; max-inline-size: 100%; }
+    .workspace { flex-direction: column; overflow: visible; }
+    .splitter { display: none !important; }
+    .rail.left, .rail.right { width: 100% !important; max-inline-size: 100%; border: none; border-bottom: 1px solid var(--border-soft); overflow: visible; }
+    .main-pane, .main-scroll { overflow: visible; padding: 12px; max-inline-size: 100%; }
+  }
 </style>
 </head>
 <body>
+<a class="skip-link" href="#main-content">Skip to main content</a>
 <div class="app-shell" id="appShell">
   <header class="topbar">
     <div class="brand">
@@ -223,6 +247,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       <span class="pill" id="hostModePill">LOCAL ONLY</span>
     </div>
     <div class="toolbar">
+      <label class="sr-only" for="profileSelect">Active Chase Login Profile</label>
       <select id="profileSelect" title="Active Chase Login Profile"></select>
       <button id="btnQuickSync" class="primary">Sync Selected</button>
       <button id="btnSyncAll" class="gold">Sync All Logins</button>
@@ -252,8 +277,8 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     </aside>
     <div class="splitter" id="leftSplitter" title="Drag to resize · Double-click to reset"></div>
 
-    <main class="main-pane">
-      <div class="live-banner" id="liveBanner"></div>
+    <main class="main-pane" id="main-content" tabindex="-1">
+      <div class="live-banner" id="liveBanner" role="status" aria-live="polite"></div>
       <div class="main-scroll" id="mainContent"></div>
     </main>
 
@@ -1073,6 +1098,18 @@ document.getElementById("pwaConfirm").onclick = async () => {
   await api("/api/v1/app/install", { method: "POST", body: "{}" });
 };
 
+function syncChaseDashboardLocale() {
+  try {
+    const sp = new URLSearchParams(window.location.search).get("lang");
+    const raw = sp || (navigator.languages && navigator.languages[0]) || navigator.language || "en";
+    const loc = (typeof Intl !== "undefined" && Intl.Locale) ? new Intl.Locale(raw) : null;
+    const base = loc ? loc.language : String(raw).split("-")[0].toLowerCase();
+    document.documentElement.lang = sp ? raw : (base || "en");
+    document.documentElement.dir = ["ar", "he", "fa", "ur"].includes(base) ? "rtl" : "ltr";
+  } catch (_) {}
+}
+
+syncChaseDashboardLocale();
 setupPanels();
 refreshAll();
 </script>
